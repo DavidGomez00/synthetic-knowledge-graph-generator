@@ -4,7 +4,7 @@ A glossary of the domain terms used throughout the code and in [`architecture.md
 
 ## Knowledge Graph (KG)
 
-A set of **triples** `(subject, predicate, object)` — e.g. `(ex:Mario, ex:hasAge, "25")`. The **predicate** is also called a *relation*. This project stores every graph in a graph database (Virtuoso or GraphDB) and manipulates it via SPARQL, never in-memory (see the project summary in [`AGENTS.md`](../AGENTS.md)).
+A set of **triples** `(subject, predicate, object)` — e.g. `(ex:Mario, ex:hasAge, "25")`. The **predicate** is also called a *relation*. This project stores every graph in a graph database (Virtuoso or GraphDB) and manipulates it via SPARQL, never in-memory.
 
 ## Synthetic KG generation
 
