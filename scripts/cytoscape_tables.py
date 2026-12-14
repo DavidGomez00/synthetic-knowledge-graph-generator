@@ -13,16 +13,18 @@ our copy at rule level `--level` (default `r100`, `<folder>_kbgen_<level>` and
 `<folder>_ours_<level>`). A copy whose folder does not exist (PyGraft has none
 of the YAGO3-10 datasets) has no column. A network is matched to a graph by its
 title, without `.tsv`, `.unified`, Cytoscape's `_1` suffix of a network imported
-twice, and case. Its node and edge counts must equal the distinct entities and
-triples of the graph's file, so a network loaded from the wrong file is refused.
+twice, and case. Every statistic of it that `compute_statistics` gives must equal
+NetworkAnalyzer's. If one differs, the network is not the graph of the file, e.g.
+because the copy was replaced after the analysis. Its statistics are then computed
+here, shortest paths included (`compute_path_statistics`), or the script stops if
+the graph has more than MAX_PATH_NODES nodes.
 
 The YAGO3-10 datasets (`COMPUTED_DATASETS`) are too large for NetworkAnalyzer, so
 their statistics are computed here, with NetworkAnalyzer's definitions for
 directed graphs, from the distinct triples of each graph's file. Radius, diameter
 and characteristic path length need the shortest paths between all pairs of
 nodes and are left out of their tables (`PATH_STATISTICS`). `--check-python`
-computes the other statistics for every graph of the session as well and fails
-if one differs from NetworkAnalyzer's value.
+stops at a network that differs from its file instead of computing it here.
 
 Writes to `--output-dir` (default `exp_analysis/cytoscape`) `<dataset>.csv`
 (unrounded), `.md` and `.tex`, one row per statistic, and `all.csv`, one row per
@@ -30,9 +32,10 @@ graph with its `source` (`cytoscape` or `python`). The `.tex` table has the
 layout of `results_table.py`'s tables (`[H]`, `\\tabcolsep` 3pt, `\\arraystretch`
 0.8, `||` between columns, `\\hline` rules), with the dataset's name
 (`Family N:M`) and the rule level in the caption. `--no-pygraft` leaves the
-PyGraft column out of each dataset's tables; `all.csv` keeps every graph. A
-graph of a column without statistics gets `-`, is listed at the end, and makes
-the script exit with status 1.
+PyGraft column out of each dataset's tables; `all.csv` keeps every graph. If the
+session lacks a graph of a column, the script lists it and stops before writing
+anything, so a session of a few graphs can't blank the tables of the others. With
+`--allow-missing` it writes the tables with `-` for those graphs.
 
 Usage:
     python scripts/cytoscape_tables.py
@@ -75,8 +78,10 @@ STATISTICS = (
     ("nsl", "Self-loops", "int"),
 )
 # The statistics that need the shortest paths between all pairs of nodes, which
-# `compute_statistics` does not compute.
+# `compute_statistics` does not compute, and the largest graph that
+# `compute_path_statistics` computes them for.
 PATH_STATISTICS = frozenset({"radius", "diameter", "avSpl"})
+MAX_PATH_NODES = 4000
 # Datasets whose graphs are too large for NetworkAnalyzer: their statistics are
 # computed by `compute_statistics` instead of read from the session.
 COMPUTED_DATASETS = ("YAGO3-10",)
@@ -161,13 +166,6 @@ def read_triples(path: Path) -> set[tuple[str, str, str]]:
     return triples
 
 
-def count_graph(path: Path) -> tuple[int, int]:
-    """Distinct entities and distinct triples of a tab-separated triples file."""
-    triples = read_triples(path)
-    entities = {term for h, _, t in triples for term in (h, t)}
-    return len(entities), len(triples)
-
-
 def compute_statistics(triples: set[tuple[str, str, str]]) -> dict[str, str]:
     """The statistics of STATISTICS but PATH_STATISTICS, with NetworkAnalyzer's
     definitions for a directed graph whose edges are `triples`, as strings."""
@@ -224,6 +222,37 @@ def compute_statistics(triples: set[tuple[str, str, str]]) -> dict[str, str]:
         "ncc": str(components),
         "mnp": str(sum(1 for count in edges_per_pair.values() if count > 1)),
         "nsl": str(sum(1 for h, _, t in triples if h == t)),
+    }
+
+
+def compute_path_statistics(triples: set[tuple[str, str, str]]) -> dict[str, str]:
+    """PATH_STATISTICS of a directed graph, as strings: the smallest and largest
+    eccentricity of the nodes that reach another one, and the mean length of the
+    shortest paths over the ordered pairs of nodes joined by one."""
+    targets: dict[str, set[str]] = defaultdict(set)
+    for h, _, t in triples:
+        if h != t:
+            targets[h].add(t)
+    eccentricities = []
+    total = paths = 0
+    for start in targets:
+        seen = {start}
+        frontier = [start]
+        distance = 0
+        while True:
+            reached = {t for node in frontier for t in targets.get(node, ())} - seen
+            if not reached:
+                break
+            distance += 1
+            total += distance * len(reached)
+            paths += len(reached)
+            seen |= reached
+            frontier = list(reached)
+        eccentricities.append(distance)
+    return {
+        "radius": str(min(eccentricities, default=0)),
+        "diameter": str(max(eccentricities, default=0)),
+        "avSpl": repr(total / paths) if paths else "0.0",
     }
 
 
@@ -301,10 +330,12 @@ def write_tables(
     columns_of: list[tuple[str, str]],
     stats: dict[str, dict[str, str]],
     level: str,
+    recomputed: list[str],
 ) -> None:
     """`<dataset>.csv`, `.md` and `.tex`: one row per statistic, one column per
     (header, graph) of `columns_of`. A dataset computed in Python has no rows of
-    PATH_STATISTICS."""
+    PATH_STATISTICS. The `.md` names the graphs of `recomputed`, whose network in
+    the session was out of date."""
     computed = is_computed(dataset)
     rows = [s for s in STATISTICS if not (computed and s[0] in PATH_STATISTICS)]
     headers = [header for header, _ in columns_of]
@@ -331,6 +362,11 @@ def write_tables(
         + (", PyGraft's copy is made without rules" if "PyGraft" in headers else "")
         + ". "
         + (f"{COMPUTED_NOTE} " if computed else "")
+        + (
+            f"Computed by the script with the same definitions: {', '.join(here)}. "
+            if (here := [g for g in graphs if g in recomputed])
+            else ""
+        )
         + "Generated by `scripts/cytoscape_tables.py`; - marks a graph the session "
         "has no statistics for."
     )
@@ -398,8 +434,14 @@ def main() -> None:
     parser.add_argument(
         "--check-python",
         action="store_true",
-        help="compare the statistics computed in Python with NetworkAnalyzer's for "
-        "every graph of the session",
+        help="stop if a network of the session differs from its graph's file, "
+        "instead of computing its statistics in Python",
+    )
+    parser.add_argument(
+        "--allow-missing",
+        action="store_true",
+        help="write the tables even if the session lacks graphs, with - for those "
+        "graphs; without it, nothing is written",
     )
     args = parser.parse_args()
 
@@ -409,8 +451,9 @@ def main() -> None:
         d: [
             (h, graph)
             for h, suffix in METHODS
-            if graph_file(args.root, graph := f"{d}{suffix.format(level=args.level)}")
-            .exists()
+            if graph_file(
+                args.root, graph := f"{d}{suffix.format(level=args.level)}"
+            ).exists()
         ]
         for d in datasets
     }
@@ -437,24 +480,40 @@ def main() -> None:
             continue
         stats[name], titles[name] = values, title
 
-    errors: list[str] = []
-    for name, values in stats.items():
-        path = graph_file(args.root, wanted[name])
-        if args.check_python:
-            differ = compare_statistics(values, compute_statistics(read_triples(path)))
-            errors += [f"{wanted[name]}: {d}" for d in differ]
-            continue
-        entities, triples = count_graph(path)
-        nodes, edges = int(values["nodeCount"]), int(values["edgeCount"])
-        if (nodes, edges) != (entities, triples):
-            errors.append(
-                f"{wanted[name]}: network {titles[name]!r} has {nodes} nodes and "
-                f"{edges} edges, {path} has {entities} entities and {triples} triples"
+    missing = [
+        g
+        for d, graphs in graphs_of.items()
+        if not is_computed(d)
+        for h, g in graphs
+        if h in shown and g.lower() not in stats
+    ]
+    if missing:
+        print(
+            f"No statistics in {args.session} for {len(missing)} graphs: "
+            + ", ".join(missing)
+        )
+        if not args.allow_missing:
+            sys.exit(
+                "Nothing written. Pass --allow-missing to write the tables without "
+                "these graphs, with another --output-dir to keep the existing ones."
             )
+
+    errors: list[str] = []
+    recomputed: list[str] = []
+    for name, values in stats.items():
+        graph = wanted[name]
+        triples = read_triples(graph_file(args.root, graph))
+        python = compute_statistics(triples)
+        if not (differ := compare_statistics(values, python)):
+            continue
+        if args.check_python or int(python["nodeCount"]) > MAX_PATH_NODES:
+            errors.append(f"{graph}: {'; '.join(differ)}")
+            continue
+        print(f"{graph}: the session's network is not the file's, computing it here")
+        stats[name] = python | compute_path_statistics(triples)
+        recomputed.append(graph)
     if errors:
         sys.exit("Networks that don't match their file:\n  " + "\n  ".join(errors))
-    if args.check_python:
-        print(f"The Python statistics of {len(stats)} graphs match NetworkAnalyzer's")
 
     computed = [g for d, gs in graphs_of.items() if is_computed(d) for _, g in gs]
     for graph in computed:
@@ -464,7 +523,6 @@ def main() -> None:
         )
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    missing: list[str] = []
     with (args.output_dir / "all.csv").open("w", encoding="utf-8", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(
@@ -472,26 +530,22 @@ def main() -> None:
             + [k for k, _, _ in STATISTICS]
         )
         for dataset, graphs in graphs_of.items():
-            source = "python" if is_computed(dataset) else "cytoscape"
             for header, graph in graphs:
                 found = stats.get(graph.lower())
                 if found is None:
-                    if header in shown:
-                        missing.append(graph)
                     continue
+                here = is_computed(dataset) or graph in recomputed
+                source = "python" if here else "cytoscape"
                 writer.writerow(
                     [dataset, header, graph, source, titles.get(graph.lower(), "")]
                     + [found.get(k, "") for k, _, _ in STATISTICS]
                 )
             columns_of = [(h, g) for h, g in graphs if h in shown]
-            write_tables(args.output_dir, dataset, columns_of, stats, args.level)
+            write_tables(
+                args.output_dir, dataset, columns_of, stats, args.level, recomputed
+            )
 
     print(f"Wrote {len(datasets)} tables of {len(stats)} graphs to {args.output_dir}/")
-    if missing:
-        print(f"No statistics in {args.session} for {len(missing)} graphs:")
-        for graph in missing:
-            print(f"  {graph}")
-        sys.exit(1)
 
 
 if __name__ == "__main__":

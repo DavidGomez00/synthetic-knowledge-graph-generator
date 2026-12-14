@@ -18,7 +18,9 @@ computes five groups of descriptors:
 - relation cardinality: each relation is 1-1, 1-N, N-1 or N-M by the
   convention of Bordes et al. (2013): tails per head (|T_r| / distinct heads) and
   heads per tail (|T_r| / distinct tails) compared with 1.5. The number of
-  relations and the share of triples of each class;
+  relations and the share of triples of each class. These are means, and
+  `--pattern-threshold` doesn't apply to them: a side counted as 1 can have
+  exceptions, so an N-1 or 1-1 relation is not necessarily functional;
 - relational patterns, measured on the data: the relations that are symmetric,
   have an inverse, or are contained in another relation (share of a relation's
   non-loop pairs found reversed in itself, reversed in another relation, or in
@@ -71,7 +73,9 @@ triple file, the `--pattern-threshold` and DESCRIPTOR_VERSION, and a later run
 reuses the row and the graph's relation rows when all three match, so only new
 or changed graphs are read. Every table is then built from these rows. The rule
 columns are always read again from `<folder>.csv`. `--recount` counts every
-graph again.
+graph again. Since the CSV files hold only the graphs of the last run, a run that
+would drop graphs they describe stops before writing anything, unless
+`--drop-others` is given.
 
     python scripts/characterize_datasets.py
     python scripts/characterize_datasets.py --datasets french family
@@ -689,7 +693,9 @@ number of tails per head, and hpt_r = f_r / (number of distinct tails of r) its
 mean number of heads per tail. Following Bordes et al. (2013), a relation is 1-1
 if both are below {cardinality}, 1-N if only tph_r reaches {cardinality}, N-1 if
 only hpt_r does, and N-M if both do. The classes use means, so a 1-1 relation
-can have some heads with several tails.
+can have some heads with several tails: a side counted as 1 does not make the
+relation functional. The {threshold} threshold of the patterns below does not
+apply to the classes.
 
 - 1-1, 1-N, N-1, N-M (`relations_1-1`, …, `relations_N-M`): the number of
   relations of each class.
@@ -1344,9 +1350,10 @@ def main() -> None:
     parser.add_argument(
         "--pattern-threshold",
         type=float,
-        default=0.9,
+        default=1.0,
         help="share of a relation's pairs that a symmetry, inverse or "
-        "inclusion needs (default 0.9)",
+        "inclusion needs (default 1.0, every pair). It doesn't apply to the "
+        "cardinality classes, which compare means with 1.5",
     )
     parser.add_argument(
         "--skip-levels",
@@ -1371,6 +1378,12 @@ def main() -> None:
         help="count every graph again instead of reusing the rows of the "
         "existing CSV files whose triple file is unchanged",
     )
+    parser.add_argument(
+        "--drop-others",
+        action="store_true",
+        help="write the files even if those in --output-dir describe graphs that "
+        "this run leaves out, which are then dropped from them",
+    )
     args = parser.parse_args()
 
     names = find_datasets(args.root, args.set, args.datasets)
@@ -1378,9 +1391,16 @@ def main() -> None:
         sys.exit(f"No dataset found under {args.root}")
     args.output_dir.mkdir(parents=True, exist_ok=True)
 
-    cached_rows, cached_relations = (
-        ({}, {}) if args.recount else load_cache(args.output_dir)
-    )
+    cached_rows, cached_relations = load_cache(args.output_dir)
+    dropped = sorted(cached_rows.keys() - set(names))
+    if dropped and not args.drop_others:
+        sys.exit(
+            f"{args.output_dir}/dataset_characteristics.csv describes {len(dropped)} "
+            f"graphs that this run leaves out ({', '.join(dropped[:5])}, ...). Nothing "
+            "written. Use --set all, another --output-dir, or --drop-others."
+        )
+    if args.recount:
+        cached_rows, cached_relations = {}, {}
     rows: list[dict[str, object]] = []
     relation_table: list[dict[str, object]] = []
     counted = 0
