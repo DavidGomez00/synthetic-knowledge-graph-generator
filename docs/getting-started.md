@@ -107,7 +107,7 @@ python -m skgg.cli.main -f french_royalty.json --copy-relations type --skip-edb 
 | Downloaded synthetic graphs (`<dataset>.skgg.<filter>.tsv`, `.filled.tsv`) | the path given to `cli/graph.py download -o` |
 | Experiment configs | `configurations/*.json` |
 | Named graphs (base/F0/synthetic/filled) | in the running Virtuoso/GraphDB instance, under the IRIs given in the config's `graph` section (see [Graph layout](architecture.md#graph-layout)). `cli/main.py` writes no graph to disk |
-| Run logs | `logs/`; git tracks only those of synthetic graph generation |
+| Run logs | `logs/`, ignored by git |
 
 ## Troubleshooting
 

@@ -20,13 +20,8 @@ pdfs
 # Local data
 .data
 
-# logs: only the logs of synthetic graph generation are tracked (our generator's
-# logs/ours*/, the output of the generation batches and of cli/main.py runs)
-logs/*
-!logs/ours*/
-!logs/rule-levels-*.out
-!logs/kbgen-*.out
-!logs/synthetic.*.log
+# Run logs. The logs of a synthetic copy are also kept next to it, where git tracks them
+/logs/
 
 # Output of scripts/train_kge.py: exp_results is tracked, except the progress table, rewritten after every epoch
 exp_results/progress.csv

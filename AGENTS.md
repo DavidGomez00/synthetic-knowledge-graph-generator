@@ -116,7 +116,7 @@ src/skgg/
 | `exp_results_std/` | Runs on 17 copies of ours that were replaced or removed on 2026-11-19. The copies that replaced them are not trained yet |
 | `exp_analysis/` | Results: metrics, predictions, dataset statistics |
 | `runs/`, `baselines/` | Records of how the copies were made; kbgen's patch and run records |
-| `logs/` | Run logs; git tracks only those of synthetic graph generation |
+| `logs/` | Run logs, ignored by git. Each copy's own logs are next to it |
 
 ## Writing documentation
 

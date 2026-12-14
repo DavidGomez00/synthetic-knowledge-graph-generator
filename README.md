@@ -166,7 +166,7 @@ kgc_benchmark/     # ranking and reports of the trained models
 exp_datasets/      # benchmark datasets and their synthetic copies
 exp_results/       # trained models
 exp_analysis/      # metrics and dataset statistics
-logs/              # run logs (git tracks only those of synthetic graph generation)
+logs/              # run logs (ignored by git)
 ```
 
 ## More
