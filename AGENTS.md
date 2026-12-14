@@ -107,7 +107,7 @@ src/skgg/
 |---|---|
 | `exp_datasets/<dataset>/` | The 24 benchmark datasets: `<dataset>.unified.tsv` (the source), `<dataset>.csv` (its rules), `train` and `test` |
 | `exp_datasets/<dataset>_<generator>_<level>/` | Copies by `ours` and `kbgen` at a rule level (`pca1`, `r25` to `r100`), made from `rule_levels.tsv`; `<dataset>_pygraft/` has no level |
-| `exp_datasets/{DB100K*,breca_datasets,YAGO3-10_w_metadata_kbgen}/` | Other graphs, not part of the 24 datasets. `breca_datasets` has full IRIs and literals |
+| `exp_datasets/{DB100K*,breca_datasets,YAGO3-10_w_metadata_kbgen}/` | Other graphs, not part of the 24 datasets. `breca_datasets` has full IRIs and literals, and its patients are synthetic. The YAGO graph (196 MB) is over GitHub's file limit, so git ignores it |
 | `exp_datasets_type/` | French datasets with their `type` triples, and their copies ([README](exp_datasets_type/README.md)) |
 | `exp_datasets_capped/`, `exp_results_capped/`, `exp_analysis_capped/` | Copies made with `--cap-completion` ([`docs/completion-cap.md`](docs/completion-cap.md)) |
 | `exp_results/` | Trained runs, pushed by every training machine |
