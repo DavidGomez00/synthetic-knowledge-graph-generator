@@ -1,6 +1,6 @@
 """Forward-chains the rule set over a graph until no rule adds any more triples.
 
-Used by `cli/main.py` to derive the synthetic graph (`GraphConfig.synthetic_uri`) from
+Used by `cli/main.py` to derive the synthetic graph (`graph.synthetic_graph`) from
 F0, and again after each cycle-breaking round. Assumes rule bodies are
 fully grounded.
 """
@@ -48,7 +48,7 @@ def complete_graph(
     rules: dict[str, HornRule],
     term_mapping: dict[str, str],
     source: str,
-    target_uri: str,
+    target_iri: str,
     chunk_size: int,
     profiles: dict[str, PredicateProfile] | None = None,
     label: str = "Completion",
@@ -57,9 +57,9 @@ def complete_graph(
 ) -> int:
     """Completes a graph by applying rules if able.
 
-    `source` (a graph URI, or a .nt/.tsv file whose .tsv terms are resolved via
-    `term_mapping`) is first copied into `target_uri`, unless it is `target_uri`
-    itself; the rules are then applied to `target_uri` until a pass adds nothing.
+    `source` (a graph IRI, or a .nt/.tsv file whose .tsv terms are resolved via
+    `term_mapping`) is first copied into `target_iri`, unless it is `target_iri`
+    itself; the rules are then applied to `target_iri` until a pass adds nothing.
 
     `label` prefixes this call's log lines, so the several completions of one
     pipeline run can be told apart. Each pass logs the triples each rule added,
@@ -81,17 +81,17 @@ def complete_graph(
     head triple is inserted, rule by rule.
     """
 
-    if source != target_uri:
+    if source != target_iri:
         initialize_graph(
             client=client,
             source=source,
-            new_graph_uri=target_uri,
+            new_graph_iri=target_iri,
             chunk_size=chunk_size,
             term_mapping=term_mapping,
         )
 
     state = {r_id: 0 for r_id in rules.keys()}
-    capped = _CapState.start(client, target_uri, rules, caps, degree_targets)
+    capped = _CapState.start(client, target_iri, rules, caps, degree_targets)
     step = 0
     total_added = 0
     while True:
@@ -99,13 +99,13 @@ def complete_graph(
         pass_counts: dict[str, int] = {}
         if capped is not None:
             added = _capped_pass(
-                client, rules, term_mapping, target_uri, chunk_size, capped, pass_counts
+                client, rules, term_mapping, target_iri, chunk_size, capped, pass_counts
             )
         else:
             for r_id, rule in rules.items():
                 count = apply_rule(
                     client=client,
-                    graph_uri=target_uri,
+                    graph_iri=target_iri,
                     rule=rule,
                     term_mapping=term_mapping,
                     chunk_size=chunk_size,
@@ -141,11 +141,11 @@ def complete_graph(
     if capped is not None:
         capped.log(label)
 
-    for rule_id in get_closed_rules(client, target_uri, rules):
+    for rule_id in get_closed_rules(client, target_iri, rules):
         rules[rule_id].closed = True
 
     if profiles is not None:
-        for predicate in get_closed_preds(client, target_uri, profiles):
+        for predicate in get_closed_preds(client, target_iri, profiles):
             profiles[predicate].closed = True
 
     return total_added
@@ -177,7 +177,7 @@ class _CapState:
     def start(
         cls,
         client: SPARQLWrapper,
-        graph_uri: str,
+        graph_iri: str,
         rules: dict[str, HornRule],
         caps: dict[str, int] | None,
         degree_targets: dict[str, PredicateProfile] | None,
@@ -186,7 +186,7 @@ class _CapState:
             return None
         current = {
             f"<{p}>": count
-            for p, count in get_predicate_frequencies(client, graph_uri).items()
+            for p, count in get_predicate_frequencies(client, graph_iri).items()
         }
         return cls(caps, current, degree_targets or {}, get_undirected_preds(rules))
 
@@ -213,7 +213,7 @@ def _capped_pass(
     client: SPARQLWrapper,
     rules: dict[str, HornRule],
     term_mapping: dict[str, str],
-    graph_uri: str,
+    graph_iri: str,
     chunk_size: int,
     state: _CapState,
     pass_counts: dict[str, int],
@@ -239,7 +239,7 @@ def _capped_pass(
         lambda: defaultdict(set)
     )
     for r_id, rule in rules.items():
-        for pair in novel_head_pairs(client, graph_uri, rule, term_mapping, chunk_size):
+        for pair in novel_head_pairs(client, graph_iri, rule, term_mapping, chunk_size):
             pools[rule.head.predicate][pair].add(r_id)
 
     inserted = 0
@@ -247,17 +247,17 @@ def _capped_pass(
     for predicate in sorted(pools, key=short_term):
         pool = pools[predicate]
         units = _units(
-            client, graph_uri, predicate, pool, state, term_mapping, chunk_size
+            client, graph_iri, predicate, pool, state, term_mapping, chunk_size
         )
         if predicate not in state.caps:
             chosen = [t for u in units for t in u]
         else:
             budget = state.remaining(predicate)
-            chosen = _choose(client, graph_uri, predicate, units, pool, budget, state)
+            chosen = _choose(client, graph_iri, predicate, units, pool, budget, state)
 
         if chosen:
             count = insert_triples_sparql(
-                graph_uri=graph_uri,
+                graph_iri=graph_iri,
                 client=client,
                 triple_stream=(
                     format_triple(s, predicate, o, term_mapping) for s, o in chosen
@@ -277,7 +277,7 @@ def _capped_pass(
 
 def _units(
     client: SPARQLWrapper,
-    graph_uri: str,
+    graph_iri: str,
     predicate: str,
     pool: dict[tuple[str, str], set[str]],
     state: _CapState,
@@ -292,7 +292,7 @@ def _units(
     reverses = {(o, s) for s, o in pool if (o, s) not in pool}
     existing = get_existing_triples(
         client=client,
-        graph_uri=graph_uri,
+        graph_iri=graph_iri,
         candidate_triples=(
             format_triple(s, predicate, o, term_mapping) for s, o in reverses
         ),
@@ -317,7 +317,7 @@ def _units(
 
 def _choose(
     client: SPARQLWrapper,
-    graph_uri: str,
+    graph_iri: str,
     predicate: str,
     units: list[list[tuple[str, str]]],
     pool: dict[tuple[str, str], set[str]],
@@ -329,9 +329,9 @@ def _choose(
     if budget <= 0:
         return []
     target = state.degree_targets.get(predicate, PredicateProfile())
-    out_degree = Counter(get_domain(client, graph_uri, predicate))
-    in_degree = Counter(get_range(client, graph_uri, predicate))
-    loops = get_reflexivity(client, graph_uri, predicate)
+    out_degree = Counter(get_domain(client, graph_iri, predicate))
+    in_degree = Counter(get_range(client, graph_iri, predicate))
+    loops = get_reflexivity(client, graph_iri, predicate)
 
     order = sorted(
         units,

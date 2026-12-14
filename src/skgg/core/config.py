@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, TypeVar
@@ -60,78 +61,95 @@ class DatabaseAuthConfig:
     chunk_size: int = 5000
 
 
+# An absolute IRI without brackets: a scheme, then none of the characters that
+# N-Triples and SPARQL forbid in an IRI.
+_ABSOLUTE_IRI = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]*:[^\x00-\x20<>\"{}|^`\\]+")
+
+
+def is_absolute_iri(text: str) -> bool:
+    """Whether `text` is an absolute IRI, written without brackets."""
+    return _ABSOLUTE_IRI.fullmatch(text) is not None
+
+
 @dataclass(frozen=True)
 class GraphConfig:
-    """Knowledge Graph settings: file locations, and the named-graph URIs that key
-    each stage of the pipeline (see "Graph layout" in docs/architecture.md).
+    """Knowledge Graph settings: file locations, and the names of the named graphs
+    (see "Graph layout" in docs/architecture.md).
 
-    Graph URIs are not set in the config. They are derived from `root_uri`, the
-    namespace without its trailing `/` or `#` (e.g. `http://FrenchRoyalty.org`),
-    and for a pipeline run from the label of its rule filter
-    (`core.rules.rule_filter_label`, e.g. `pca=0.9`, or `pca=1` without a
-    threshold):
+    Graph names are given, never derived from other settings. A command whose flags
+    name a graph uses that one instead of the config's. The pipeline keeps two working
+    graphs below the synthetic graph:
 
-        <root>/base                  the uploaded source graph (`base_uri`)
-        <root>/skgg/<filter>/edb     the generated initial facts (`initial_facts_uri`)
-        <root>/skgg/<filter>         F0 plus what completion derives from it
-                                     (`synthetic_uri`)
-        <root>/skgg/<filter>/filled  a copy of the synthetic graph plus the
-                                     triples that the optional fill step adds
-                                     (`--fill` in `cli/main.py`, `filled_uri`)
-
-    Configs with the same namespace share these graphs. `--synthetic-uri` in
-    `cli/main.py` replaces `<root>/skgg/<filter>` for one run, and F0 and
-    filled graphs move below it.
+        <synthetic_graph>/edb     the generated initial facts (`initial_facts_iri`)
+        <synthetic_graph>/filled  a copy of the synthetic graph plus the triples that
+                                  the optional fill step adds (`--fill` in
+                                  `cli/main.py`, `filled_iri`)
 
     Attributes:
         name: Human-readable name for the graph/experiment.
         triple_file: Filename (relative to `data.input_dir`) of the base graph, an
             .nt or .tsv file, consumed by `cli/graph.py upload`.
-        namespace: Default namespace URI used to resolve unprefixed terms, and
-            the root of the graph URIs.
-        term_namespaces: Optional bare-term -> namespace-URI overrides, merged
-            over `utils.DEFAULT_PREFIXES` and under the `namespace` default
-            when resolving unprefixed terms (see `utils.build_term_mapping`).
-            Only needed when a term's namespace differs from `namespace`.
+        base_graph: IRI of the named graph holding the source graph.
+        synthetic_graph: IRI of the named graph the pipeline writes the synthetic
+            graph to. Runs with the same one replace each other's graph.
+        namespace: Deprecated: write full IRIs in the triples and rules files.
+            Namespace that bare terms are put under. Without it, a bare term is an
+            error.
+        term_namespaces: Deprecated with `namespace`. Bare-term -> namespace
+            overrides (see `utils.build_term_mapping`).
+
+    Raises:
+        ValueError: If `base_graph` or `synthetic_graph` isn't an absolute IRI.
     """
 
     name: str
     triple_file: str
-    namespace: str
+    base_graph: str | None = None
+    synthetic_graph: str | None = None
+    namespace: str | None = None
     term_namespaces: dict[str, str] = field(default_factory=dict)
 
-    @property
-    def root_uri(self) -> str:
-        """The namespace without its trailing `/` or `#`, which every graph URI of
-        the dataset starts with."""
-        return self.namespace.rstrip("/#")
+    def __post_init__(self) -> None:
+        """Checks the graph names."""
+        for key in ("base_graph", "synthetic_graph"):
+            value = getattr(self, key)
+            if value is not None and not is_absolute_iri(value):
+                raise ValueError(
+                    f"Configuration Error: graph.{key} must be an absolute IRI "
+                    f"without brackets, got '{value}'."
+                )
 
-    @property
-    def base_uri(self) -> str:
-        """Named-graph URI of the uploaded source graph."""
-        return f"{self.root_uri}/base"
+    def require_base_graph(self, override: str | None = None) -> str:
+        """The base graph's IRI: `override` (a command's flag), or `base_graph`."""
+        return self._require("base_graph", override)
 
-    @property
-    def skgg_uri(self) -> str:
-        """Prefix of the pipeline's graph URIs. No graph is stored at it."""
-        return f"{self.root_uri}/skgg"
+    def require_synthetic_graph(self, override: str | None = None) -> str:
+        """The synthetic graph's IRI: `override` (a command's flag), or
+        `synthetic_graph`."""
+        return self._require("synthetic_graph", override)
 
-    def synthetic_uri(self, rule_filter: str) -> str:
-        """Named-graph URI of the synthetic graph (F0 + completion) of a run whose
-        rule filter is labeled `rule_filter`."""
-        return f"{self.skgg_uri}/{rule_filter}"
+    def _require(self, key: str, override: str | None) -> str:
+        iri: str | None = override.strip("<>") if override else getattr(self, key)
+        if iri is None:
+            raise ValueError(
+                f"No graph given: set graph.{key} in the config file, or pass the "
+                "graph's IRI on the command line."
+            )
+        if not is_absolute_iri(iri):
+            raise ValueError(f"The graph name must be an absolute IRI, got '{iri}'.")
+        return iri
 
     @staticmethod
-    def initial_facts_uri(synthetic_uri: str) -> str:
-        """Named-graph URI of F0 of a run whose synthetic graph is
-        `synthetic_uri`."""
-        return f"{synthetic_uri}/edb"
+    def initial_facts_iri(synthetic_iri: str) -> str:
+        """Named-graph IRI of F0 of a run whose synthetic graph is
+        `synthetic_iri`."""
+        return f"{synthetic_iri}/edb"
 
     @staticmethod
-    def filled_uri(synthetic_uri: str) -> str:
-        """Named-graph URI of the filled copy of the synthetic graph
-        `synthetic_uri`."""
-        return f"{synthetic_uri}/filled"
+    def filled_iri(synthetic_iri: str) -> str:
+        """Named-graph IRI of the filled copy of the synthetic graph
+        `synthetic_iri`."""
+        return f"{synthetic_iri}/filled"
 
 
 @dataclass(frozen=True)

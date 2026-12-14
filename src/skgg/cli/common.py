@@ -1,6 +1,6 @@
 """Command-line helpers shared by the `cli/` scripts that read a run config: the
-`-f`/`--config-file` and `--log-level` options, and loading the config they
-name. Not a script itself."""
+`-f`/`--config-file` and `--log-level` options, the options that name a graph, and
+loading the config they name. Not a script itself."""
 
 import argparse
 
@@ -29,6 +29,27 @@ def add_config_args(
         default=None,
         help="Logging level (e.g. DEBUG, INFO, WARNING), overriding the config "
         "file's logging.level.",
+    )
+
+
+def add_iri_arg(parser: argparse.ArgumentParser, name: str, help_text: str) -> None:
+    """Adds `--<name>-iri`, stored as `<name>_iri`. The flag's name until
+    2026-12-13, `--<name>-uri`, still works but isn't listed in the help."""
+    dest = f"{name}_iri"
+    parser.add_argument(f"--{name}-iri", dest=dest, default=None, help=help_text)
+    parser.add_argument(
+        f"--{name}-uri", dest=dest, default=argparse.SUPPRESS, help=argparse.SUPPRESS
+    )
+
+
+def add_namespace_arg(parser: argparse.ArgumentParser) -> None:
+    """Adds the deprecated `--namespace`."""
+    parser.add_argument(
+        "--namespace",
+        default=None,
+        help="Deprecated: use files with full IRIs. Namespace that bare terms are put "
+        "under (overrides the config's graph.namespace). Without either, a bare term "
+        "is an error.",
     )
 
 

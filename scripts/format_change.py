@@ -1,29 +1,33 @@
 #!/usr/bin/env python3
 """
 Convert a triples file from N-Triples (.nt) to tab-separated (.tsv, one
-`subject<TAB>predicate<TAB>object` row of bare terms per triple) or back, in
-the direction given by the input file's suffix.
+`subject<TAB>predicate<TAB>object` row per triple) or back, in the direction given
+by the input file's suffix. Both files hold full IRIs and literals, written as in
+N-Triples.
 
 This is a standalone version of `skgg.cli.convert`: it only uses the Python
 standard library and imports nothing from `skgg`, so it can be copied and run
-outside the project. Unlike `skgg.cli.convert`, it reads no config file and
-always requires a default namespace (`--namespace`).
+outside the project. Unlike `skgg.cli.convert`, it reads no config file.
 
 Duplicate triples are written once, and lines that aren't a triple are skipped
-with a warning. In the .tsv, a literal becomes its text, without quotes,
-language tag or datatype, with tabs and line breaks turned into spaces.
+with a warning. A bare term (`child`) in a .tsv is an error.
 
-Every bare term is put under `--namespace`, except `type`, which maps to
-`rdf:type`. In an .nt input, an IRI is shortened to a bare term only when that
-term maps back to the same IRI, and other IRIs are written in full.
+Files with bare terms need the deprecated `--namespace`. Every bare term is put
+under it, except `type`, which maps to `rdf:type`. In an .nt input, an IRI is then
+shortened to a bare term only when that term maps back to the same IRI, other IRIs
+are written in full, and a literal becomes its text, without quotes, language tag or
+datatype.
 
 Examples:
 
     # -> path/to/graph.nt
-    python scripts/format_change.py path/to/graph.tsv --namespace http://example.org/
+    python scripts/format_change.py path/to/graph.tsv
 
     # -> path/to/graph.tsv (or -o path/to/out.tsv)
-    python scripts/format_change.py path/to/graph.nt --namespace http://example.org/
+    python scripts/format_change.py path/to/graph.nt
+
+    # A .tsv with bare terms (deprecated)
+    python scripts/format_change.py path/to/graph.tsv --namespace http://example.org/
 """
 
 from __future__ import annotations
@@ -65,9 +69,12 @@ IRI_ESCAPES = str.maketrans(
 # ---------------------------------------------------------------------------
 # Term mapping
 # ---------------------------------------------------------------------------
-def build_term_mapping(namespace: str) -> dict[str, str]:
+def build_term_mapping(namespace: str | None) -> dict[str, str]:
     """Builds the bare-term -> namespace mapping: `DEFAULT_PREFIXES`, with
-    `namespace` as the "default" fallback for every other term."""
+    `namespace` as the "default" fallback for every other term. Empty without a
+    namespace."""
+    if namespace is None:
+        return {}
     return {**DEFAULT_PREFIXES, "default": namespace}
 
 
@@ -75,6 +82,74 @@ def is_http_iri(term: str) -> bool:
     """Whether a bare term is a full HTTP(S) IRI. A term that only starts with
     the letters "http", such as `http%3A//twitter.com/`, is a name, not an IRI."""
     return term.startswith(("http://", "https://"))
+
+
+# An absolute IRI without brackets: a scheme, then none of the characters that
+# N-Triples and SPARQL forbid in an IRI.
+_ABSOLUTE_IRI = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]*:[^\x00-\x20<>\"{}|^`\\]+")
+
+
+def is_absolute_iri(text: str) -> bool:
+    """Whether `text` is an absolute IRI, written without brackets."""
+    return _ABSOLUTE_IRI.fullmatch(text) is not None
+
+
+# A literal as written in N-Triples, with an optional language tag or datatype.
+LITERAL = re.compile(
+    r'"((?:[^"\\]|\\.)*)"(?:@([A-Za-z0-9-]+)|\^\^<([^<>\s]+)>)?', re.DOTALL
+)
+XSD_STRING = "http://www.w3.org/2001/XMLSchema#string"
+
+_ESCAPES = str.maketrans(
+    {"\\": "\\\\", '"': '\\"', "\n": "\\n", "\r": "\\r", "\t": "\\t"}
+)
+_ESCAPED = re.compile(r"\\(?:u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|(.))", re.DOTALL)
+_UNESCAPED = {"t": "\t", "n": "\n", "r": "\r", "b": "\b", "f": "\f"}
+
+
+def unescape(text: str) -> str:
+    """Undoes the N-Triples escape sequences of a literal's text or of an IRI."""
+
+    def replace(match: re.Match[str]) -> str:
+        if code := match[1] or match[2]:
+            return chr(int(code, 16))
+        return _UNESCAPED.get(match[3], match[3])
+
+    return _ESCAPED.sub(replace, text)
+
+
+def literal_term(
+    text: str, datatype: str | None = None, language: str | None = None
+) -> str:
+    """Writes a literal as an N-Triples term. `xsd:string` is left out, so each
+    literal has one spelling and terms can be compared as strings."""
+    quoted = f'"{text.translate(_ESCAPES)}"'
+    if language:
+        return f"{quoted}@{language}"
+    if datatype and datatype != XSD_STRING:
+        return f"{quoted}^^<{datatype}>"
+    return quoted
+
+
+def is_literal(term: str) -> bool:
+    """Whether a term is a whole N-Triples literal, e.g. `"IIB"`. A name that only
+    contains quotes isn't one."""
+    return term.startswith('"') and LITERAL.fullmatch(term) is not None
+
+
+def is_iri_term(term: str) -> bool:
+    """Whether a term is an absolute IRI in brackets."""
+    return term.startswith("<") and term.endswith(">") and is_absolute_iri(term[1:-1])
+
+
+def normalize_term(term: str) -> str:
+    """Gives an N-Triples term the one spelling used in the pipeline: escape
+    sequences undone where they aren't needed, and no `^^xsd:string`."""
+    if term.startswith("<"):
+        return unescape(term) if "\\" in term else term
+    if match := LITERAL.fullmatch(term):
+        return literal_term(unescape(match[1]), match[3], match[2])
+    return term
 
 
 def short_term(term: str) -> str:
@@ -135,10 +210,18 @@ def read_tsv(path: Path) -> Iterator[tuple[int, Triple | None]]:
 # Term conversion
 # ---------------------------------------------------------------------------
 def tsv_term_to_nt(term: str, term_mapping: dict[str, str]) -> str:
-    """A .tsv term as an .nt term. Blank nodes and full IRIs are kept; a bare
-    term is percent-encoded (see `IRI_ESCAPES`) under its namespace."""
+    """A .tsv term as an .nt term. Blank nodes, literals and full IRIs, with or
+    without brackets, are kept; a bare term is percent-encoded (see `IRI_ESCAPES`)
+    under its namespace."""
     if term.startswith("_:"):
         return term
+    if is_iri_term(term) or is_literal(term):
+        return normalize_term(term)
+    if not term_mapping and not is_http_iri(term):
+        raise ValueError(
+            f"'{term}' is not a full IRI or a literal. Write it in full, e.g. "
+            "<http://example.org/name>, or pass the deprecated --namespace."
+        )
     if not is_http_iri(term):
         term = term.translate(IRI_ESCAPES)
     return format_term(term, term_mapping)
@@ -147,12 +230,15 @@ def tsv_term_to_nt(term: str, term_mapping: dict[str, str]) -> str:
 def nt_term_to_tsv(term: str, term_mapping: dict[str, str]) -> str:
     """An .nt term as a .tsv term.
 
-    A blank node is kept, and a literal becomes its unescaped text, without
-    language tag or datatype. An IRI becomes the bare term that `tsv_term_to_nt`
-    maps back to it, or else is kept in full.
+    Without a namespace in `term_mapping`, the term is kept in full. With one, a
+    literal becomes its unescaped text, without language tag or datatype, and an IRI
+    becomes the bare term that `tsv_term_to_nt` maps back to it, or else is kept in
+    full without brackets. A blank node is kept.
     """
     if term.startswith("_:"):
         return term
+    if not term_mapping:
+        return normalize_term(term)
     if term.startswith('"'):
         text = term[1 : term.rindex('"')]  # without quotes, language tag, datatype
         return LITERAL_ESCAPE.sub(lambda m: LITERAL_UNESCAPED.get(m[1], m[0]), text)
@@ -193,12 +279,12 @@ def _tsv_rows(path: Path, term_mapping: dict[str, str]) -> Iterator[str | None]:
 def convert(
     input_file: str | Path,
     output_file: str | Path,
-    namespace: str,
+    namespace: str | None = None,
 ) -> tuple[int, int, int]:
     """Writes the triples of an .nt file to a .tsv file, or of a .tsv file to
     an .nt file, depending on `input_file`'s suffix. Parent folders of
-    `output_file` are created. Bare terms are put under `namespace` (see
-    `build_term_mapping`).
+    `output_file` are created. Bare terms are put under the deprecated `namespace`
+    (see `build_term_mapping`), and are an error without it.
 
     Returns:
         `(written, duplicates, invalid)`: the triples written, the duplicate
@@ -206,7 +292,8 @@ def convert(
 
     Raises:
         ValueError: If `input_file` isn't a .nt/.tsv file, `output_file` is
-            `input_file`.
+            `input_file`, or a .tsv input has a bare term and there is no
+            `namespace`.
     """
     input_file, output_file = Path(input_file), Path(output_file)
     suffix = input_file.suffix.lower()
@@ -265,9 +352,10 @@ def _parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--namespace",
-        required=True,
-        help="Default namespace of bare terms, e.g. http://example.org/. .tsv "
-        "terms become IRIs under it, and .nt IRIs under it are shortened.",
+        default=None,
+        help="Deprecated: use files with full IRIs. Namespace of bare terms, e.g. "
+        "http://example.org/: .tsv terms become IRIs under it, and .nt IRIs under it "
+        "are shortened.",
     )
     parser.add_argument(
         "--log-level",

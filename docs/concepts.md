@@ -20,7 +20,7 @@ A `PredicateProfile` (`engine/metrics.py`) is the per-predicate summary the whol
 - **reflexivity** — how many triples have the same subject and object. Initial-fact generation places exactly this many self-loops for a non-deducible relation before any other triple, and makes no other self-loop (`edb.place_self_loops`).
 - **closed** — whether this predicate has reached its target `frequency` (see [Closure](#closure)); `False` until then.
 
-`GraphMetrics` (same module) is just a `{predicate → PredicateProfile}` map, extracted from a graph over SPARQL by `from_uri`.
+`GraphMetrics` (same module) is just a `{predicate → PredicateProfile}` map, extracted from a graph over SPARQL by `from_iri`.
 
 ## Horn Rules
 
@@ -47,12 +47,12 @@ Forward-chaining a complete rule gives every body grounding of the synthetic gra
 
 ## Initial facts (F0) and deduced facts (F*)
 
-A run stores its initial facts in the named graph `<root>/skgg/<filter>/edb` and its deduced facts in `<root>/skgg/<filter>` (see [Graph layout](architecture.md#graph-layout)):
+A run stores its initial facts in the named graph `<synthetic_graph>/edb` and its deduced facts in `graph.synthetic_graph` (see [Graph layout](architecture.md#graph-layout)):
 
 - **Non-deducible predicate** — never appears as a complete rule's head, or only as the head of its own [symmetric rule](#symmetric-relation); its triples are generated directly (there's no rule to derive them from). The **initial facts (F0)** are the triples generated before any rule is applied — `engine/edb.py` generates them to satisfy both the predicate profiles and any rule bodies that reference these predicates.
-- **Deducible predicate** — appears as some [complete rule](#complete-and-partial-rules)'s head; its triples are *derived* by applying rules over already-known facts. The **deduced facts (F\*)** are F0 plus everything derivable from it by forward-chaining the complete rules — this is the final synthetic graph (`<root>/skgg/<filter>`), built by `engine/completion.py`'s `complete_graph` starting from F0. The pipeline removes every [cyclic rule](#cyclic-rule) first, so completion can derive every deducible predicate from F0.
+- **Deducible predicate** — appears as some [complete rule](#complete-and-partial-rules)'s head; its triples are *derived* by applying rules over already-known facts. The **deduced facts (F\*)** are F0 plus everything derivable from it by forward-chaining the complete rules — this is the final synthetic graph (`graph.synthetic_graph`), built by `engine/completion.py`'s `complete_graph` starting from F0. The pipeline removes every [cyclic rule](#cyclic-rule) first, so completion can derive every deducible predicate from F0.
 
-The split is inspired by the extensional and intensional databases of Datalog, but the generator is not a deductive database. Older logs, commits and records use the Datalog names: EDB for the initial facts, IDB for the deduced facts, and extensional and intensional for non-deducible and deducible. The module `engine/edb.py`, the graph `<root>/skgg/<filter>/edb` and the flag `--skip-edb` keep those names.
+The split is inspired by the extensional and intensional databases of Datalog, but the generator is not a deductive database. Older logs, commits and records use the Datalog names: EDB for the initial facts, IDB for the deduced facts, and extensional and intensional for non-deducible and deducible. The module `engine/edb.py`, the graph `<synthetic_graph>/edb` and the flag `--skip-edb` keep those names.
 
 ## Closure
 
@@ -73,9 +73,19 @@ Only initial-fact generation still orders work explicitly: `core/rules.get_non_d
 
 **Note**: an earlier version of this pipeline (`engine/idb.py`'s `generate_idb`, since removed) took a different approach — a same-head "more restrictive first" dependency order (`get_intensional_dependencies`) gating which rule could fire, plus an upfront `check_uninferrable_preds` check that every deducible predicate has some derivation path back to non-deducible ones. Neither is wired into the pipeline today: `complete_graph` is a plain brute-force fixpoint instead, so a rule set that can't actually be fully derived currently surfaces late, as a stale/under-target result, rather than failing upfront.
 
-## Term mapping / namespace
+## Terms: IRIs and literals
 
-RDF terms are written as bare short names in rules/data (`hasAge`) but need a full URI (`<http://example.org/hasAge>`) for SPARQL. `core/utils.build_term_mapping` builds a `{short name → namespace}` dict from `core/utils.DEFAULT_PREFIXES`, overridden by the experiment's own `graph.term_namespaces` config entries, plus a `"default"` fallback set to `graph.namespace` for any term without an explicit override — `core/utils.format_term`/`format_triple` use that mapping to resolve terms wherever a query or triple is built.
+RDF identifies things with IRIs, and so do the names of named graphs. The three similar words mean:
+
+- An IRI is an identifier that may hold Unicode characters (`http://example.org/Múnich`).
+- A URI is an IRI limited to ASCII characters.
+- A URL is a URI that also says where to fetch something. The project only uses the word for the database's address.
+
+Two IRIs are the same only if they are the same string: `.../Múnich` and `.../M%C3%BAnich` are two nodes.
+
+The pipeline writes every term in full, as in N-Triples: `<http://example.org/vocab/age>`, `"IIB"`, `"2013-05-07"^^<http://www.w3.org/2001/XMLSchema#date>` or `"hola"@es`. Triples files, rules, profiles and queries all use this form, so terms are compared as strings, and the entity `<.../IIB>` is never mixed up with the string `"IIB"`. A literal keeps its datatype or language. It can only be an object: a rule that would derive a triple with a literal subject skips it and logs how many it skipped. Generated triples take literal objects from the source relation's own range, so the copy reuses the source's dates and numbers. Blank nodes in the source graph are refused, because a later query can't refer to them.
+
+Older files hold bare names (`child`), which say nothing about their IRI. The deprecated `graph.namespace` and `--namespace` put every bare term under one namespace (and `type` under `rdf:`, see `core/utils.build_term_mapping`). The benchmark datasets still need it. Without it, a bare term is an error.
 
 ## Grounding sampler
 
@@ -106,7 +116,7 @@ The sampling is stub matching with swap repair; see [section 5.4 of `algorithm.m
 
 ## Filling open relations
 
-After completion a predicate can still be short of its target frequency, and a rule short of its support. Phase 4 of `cli/main.py` (`engine/fill.py`'s `fill_open_predicates`) adds the missing triples of every open predicate. It only runs with `--fill`, on a copy of the synthetic graph at `<root>/skgg/<filter>/filled`. The method is described in [section 4.1 of `algorithm.md`](algorithm.md#41-filling-open-relations); this entry covers the terms and the checks.
+After completion a predicate can still be short of its target frequency, and a rule short of its support. Phase 4 of `cli/main.py` (`engine/fill.py`'s `fill_open_predicates`) adds the missing triples of every open predicate. It only runs with `--fill`, on a copy of the synthetic graph at `<synthetic_graph>/filled`. The method is described in [section 4.1 of `algorithm.md`](algorithm.md#41-filling-open-relations); this entry covers the terms and the checks.
 
 On `french_royalty.csv` at PCA 0.9, completion leaves `father` at 100/561, `parent` at 508/946, `predecessor` at 354/358 and `spouse` at 108/865, and rules 10 (`father => parent`, 100/431), 19 and 24 (`father & mother => spouse`, 54/215 and 54/200) open.
 

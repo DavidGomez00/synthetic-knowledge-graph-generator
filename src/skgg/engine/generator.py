@@ -154,7 +154,7 @@ def is_assignment_solvable(
 # Closure checks (via SPARQL).
 # ---------------------------------------------------------------------------
 def get_closed_rules(
-    client: SPARQLWrapper, graph_uri: str, rules: dict[str, HornRule]
+    client: SPARQLWrapper, graph_iri: str, rules: dict[str, HornRule]
 ) -> set[str]:
     """Queries the database to find which rules reached their target support.
 
@@ -167,7 +167,7 @@ def get_closed_rules(
 
     # Check support
     for r_id, rule in rules.items():
-        support = get_support(client, rule, graph_uri)
+        support = get_support(client, rule, graph_iri)
         if support:
             if support >= rule.grounding_target:
                 closed_rules.add(r_id)
@@ -176,7 +176,7 @@ def get_closed_rules(
 
 
 def get_closed_preds(
-    client: SPARQLWrapper, graph_uri: str, profiles: dict[str, PredicateProfile]
+    client: SPARQLWrapper, graph_iri: str, profiles: dict[str, PredicateProfile]
 ) -> set[str]:
     """Queries the database to find which predicates reached their target frequency.
 
@@ -187,7 +187,7 @@ def get_closed_preds(
     closed_predicates: set[str] = set()
 
     for predicate, profile in profiles.items():
-        frequency = get_frequency(client, predicate, graph_uri)
+        frequency = get_frequency(client, predicate, graph_iri)
         if frequency >= profile.frequency:
             closed_predicates.add(predicate)
 
@@ -248,7 +248,7 @@ def _variable_pools(
 
 def sample_groundings(
     client: SPARQLWrapper,
-    target_uri: str,
+    target_iri: str,
     atoms: list[Atom],
     head_vars: set[str],
     profiles: dict[str, PredicateProfile],
@@ -266,7 +266,7 @@ def sample_groundings(
         triple
         for group in sample_grounding_groups(
             client,
-            target_uri,
+            target_iri,
             atoms,
             head_vars,
             profiles,
@@ -284,7 +284,7 @@ def sample_groundings(
 
 def sample_grounding_groups(
     client: SPARQLWrapper,
-    target_uri: str,
+    target_iri: str,
     atoms: list[Atom],
     head_vars: set[str],
     profiles: dict[str, PredicateProfile],
@@ -316,7 +316,7 @@ def sample_grounding_groups(
 
     Args:
         client: An instantiated and configured SPARQLWrapper client.
-        initial_facts_uri: URI of F0, used to skip triples that already exist.
+        initial_facts_iri: IRI of F0, used to skip triples that already exist.
         atoms: Body atoms to ground; their predicates must be keys of `profiles`.
         head_vars: Head variables of the rule (those absent from `atoms` are ignored).
         profiles: Remaining budget per predicate; mutated for accepted groundings.
@@ -422,7 +422,7 @@ def sample_grounding_groups(
         ## ----- Filter candidates  -----
         existing = get_existing_triples(
             client=client,
-            graph_uri=target_uri,
+            graph_iri=target_iri,
             candidate_triples=(g[0] for cand in candidates for g in cand),
             term_mapping=term_mapping,
             chunk_size=chunk_size,
@@ -525,21 +525,40 @@ def triples_from_bindings(
     )
 
 
+def _without_literal_subjects(
+    rule: HornRule, bindings: list[SparqlBinding]
+) -> list[SparqlBinding]:
+    """Drops the bindings whose head would have a literal as subject, which RDF
+    doesn't allow, e.g. `?a date ?b => ?b after ?a`. They are logged."""
+    if not rule.head.subject.startswith("?"):
+        return bindings
+    name = rule.head.subject[1:]
+    valid = [row for row in bindings if row[name]["type"] == "uri"]
+    if dropped := len(bindings) - len(valid):
+        logger.info(
+            "Rule %s: left out %d body groundings whose head subject is a literal.",
+            rule.rule_id,
+            dropped,
+        )
+    return valid
+
+
 def novel_head_pairs(
     client: SPARQLWrapper,
-    graph_uri: str,
+    graph_iri: str,
     rule: HornRule,
     term_mapping: dict[str, str],
     chunk_size: int,
 ) -> set[tuple[str, str]]:
     """Returns the (subject, object) pairs, as bracketed terms, of the head triples
-    that the rule derives in 'graph_uri' and that the graph doesn't hold yet.
+    that the rule derives in 'graph_iri' and that the graph doesn't hold yet.
 
     The capped completion (`completion.complete_graph` with `caps`) chooses among
     these before inserting any, where `apply_rule` inserts them all.
     """
-    query = build_rule_query(rule=rule.signature, graph_uri=graph_uri)
-    if not (raw_bindings := execute_select_query(client, query)):
+    query = build_rule_query(rule=rule.signature, graph_iri=graph_iri)
+    raw_bindings = _without_literal_subjects(rule, execute_select_query(client, query))
+    if not raw_bindings:
         return set()
 
     pairs = {
@@ -551,7 +570,7 @@ def novel_head_pairs(
     }
     existing = get_existing_triples(
         client=client,
-        graph_uri=graph_uri,
+        graph_iri=graph_iri,
         candidate_triples=(
             format_triple(s, rule.head.predicate, o, term_mapping) for s, o in pairs
         ),
@@ -567,17 +586,17 @@ def novel_head_pairs(
 
 def apply_rule(
     client: SPARQLWrapper,
-    graph_uri: str,
+    graph_iri: str,
     rule: HornRule,
     term_mapping: dict[str, str],
     chunk_size: int,
 ) -> int:
-    """Inserts novel triples generated from the rule to 'graph_uri'. The head
+    """Inserts novel triples generated from the rule to 'graph_iri'. The head
     predicate's profile doesn't cap them.
 
     Args:
         client: SPARQLWrapper client.
-        graph_uri: URI of the graph where data is queried and inserted.
+        graph_iri: IRI of the graph where data is queried and inserted.
         rule: Rule represented as a Horn Rule.
         term_mapping: Mapping from a term to its corresponding prefix.
         chunk_size: Maximum number of triples to insert per SPARQL query.
@@ -587,14 +606,15 @@ def apply_rule(
     """
 
     # Retrieve bindings.
-    query = build_rule_query(rule=rule.signature, graph_uri=graph_uri)
-    if not (raw_bindings := execute_select_query(client, query)):
+    query = build_rule_query(rule=rule.signature, graph_iri=graph_iri)
+    raw_bindings = _without_literal_subjects(rule, execute_select_query(client, query))
+    if not raw_bindings:
         return 0
 
     # Get the candidate triples that already exist in the graph
     existing_triples = get_existing_triples(
         client=client,
-        graph_uri=graph_uri,
+        graph_iri=graph_iri,
         candidate_triples=triples_from_bindings(
             bindings=raw_bindings,
             atoms=[rule.head],
@@ -616,7 +636,7 @@ def apply_rule(
 
     # Yield triples that do not exist already in the graph
     return insert_triples_sparql(
-        graph_uri=graph_uri,
+        graph_iri=graph_iri,
         client=client,
         triple_stream=filter_triples(),
         chunk_size=chunk_size,

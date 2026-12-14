@@ -1,12 +1,14 @@
 """Converts a triples file from N-Triples (.nt) to tab-separated (.tsv, one
-`subject<TAB>predicate<TAB>object` row of bare terms per triple) or back, in
-the direction given by the input file's suffix. Duplicate triples are written
-once, and lines that aren't a triple are skipped with a warning. The conversion
-itself is `core.triples.convert`, re-exported here."""
+`subject<TAB>predicate<TAB>object` row per triple) or back, in the direction given
+by the input file's suffix. Both files hold full IRIs and literals, unless the
+deprecated `--namespace` (or a config's) or `--shorten` asks for bare terms.
+Duplicate triples are written once, and lines that aren't a triple are skipped with a
+warning. The conversion itself is `core.triples.convert`, re-exported here."""
 
 import argparse
 from pathlib import Path
 
+from skgg.cli.common import add_namespace_arg
 from skgg.core.triples import convert
 from skgg.core.utils import load_term_mapping, setup_logging
 
@@ -28,17 +30,16 @@ def _parse_args() -> argparse.Namespace:
         "-f",
         "--config-file",
         default=None,
-        help="Config file under configurations/ (or a path to one; the .json "
-        "extension is optional) whose "
-        "graph.namespace/graph.term_namespaces map .tsv terms to IRIs. Required "
-        "(or --namespace) for .tsv input. For .nt input, only IRIs in these "
-        "namespaces are shortened; without it or --namespace, every IRI is.",
+        help="Deprecated: config file under configurations/ (or a path to one; the "
+        ".json extension is optional) whose graph.namespace/graph.term_namespaces "
+        "map bare .tsv terms to IRIs. Only needed for files with bare terms.",
     )
+    add_namespace_arg(parser)
     parser.add_argument(
-        "--namespace",
-        default=None,
-        help="Default namespace for .tsv terms (overrides the config file's "
-        "graph.namespace).",
+        "--shorten",
+        action="store_true",
+        help="Cut every IRI of an .nt input to its last segment, and literals to "
+        "their text. Fails if two IRIs share a last segment.",
     )
     parser.add_argument(
         "--log-level",
@@ -49,8 +50,8 @@ def _parse_args() -> argparse.Namespace:
     suffix = args.input_file.suffix.lower()
     if suffix not in (".nt", ".tsv"):
         parser.error("the input file must be a .nt or .tsv file.")
-    if suffix == ".tsv" and args.config_file is None and args.namespace is None:
-        parser.error("a .tsv input needs -f/--config-file or --namespace.")
+    if args.shorten and suffix != ".nt":
+        parser.error("--shorten needs an .nt input.")
     return args
 
 
@@ -64,4 +65,5 @@ if __name__ == "__main__":
         input_file,
         args.output or input_file.with_suffix(output_suffix),
         load_term_mapping(args.config_file, args.namespace),
+        shorten=args.shorten,
     )

@@ -21,7 +21,7 @@ from yarl import URL
 from skgg.core.rules import Atom, HornRule, RuleSignature
 from skgg.core.shapes import SparqlConstraint
 from skgg.core.triples import read_tsv, tsv_triple_to_nt
-from skgg.core.utils import format_term, format_triple
+from skgg.core.utils import binding_to_term, format_triple
 
 logger = logging.getLogger(__name__)
 
@@ -132,16 +132,16 @@ def from_binding_row(term: str, binding_row: SparqlBinding) -> tuple[str, str]:
     """Safely extracts a term from a single binding row."""
     if term.startswith("?"):
         var_name = term.lstrip("?")
-        val = format_term(binding_row.get(var_name, {}).get("value", var_name))
-        v_type = binding_row.get(var_name, {}).get("type", "uri")
-        return val, v_type
+        if (cell := binding_row.get(var_name)) is None:
+            raise ValueError(f"The query result doesn't bind {term}.")
+        return binding_to_term(cell), cell["type"]
     return term, "uri"
 
 
 # ---------------------------------------------------------------------------
 # SPARQL query generation.
 # ---------------------------------------------------------------------------
-def build_rule_query(rule: RuleSignature, graph_uri: str) -> str:
+def build_rule_query(rule: RuleSignature, graph_iri: str) -> str:
     """Creates a query for the rule signature."""
 
     # Get the variables from the atomns with non-deducible predicates
@@ -158,7 +158,7 @@ def build_rule_query(rule: RuleSignature, graph_uri: str) -> str:
     #     ]
     #     unique_values_str = f"FILTER ({' && '.join(expressions)})"
 
-    source_str = f"FROM <{graph_uri}>"
+    source_str = f"FROM <{graph_iri}>"
 
     # query = f"""
     # SELECT DISTINCT ?rule_id {proj}
@@ -195,11 +195,11 @@ _TARGET_FILTERS = {
 }
 
 
-def build_shape_query(constraint: SparqlConstraint, graph_uri: str) -> str:
+def build_shape_query(constraint: SparqlConstraint, graph_iri: str) -> str:
     """Creates a query returning the violations of a SHACL-SPARQL constraint in
     a named graph.
 
-    The constraint's `sh:select` becomes a subquery over `FROM <graph_uri>`,
+    The constraint's `sh:select` becomes a subquery over `FROM <graph_iri>`,
     with `$this` left unbound (rather than pre-bound per focus node, as SHACL
     does) and then kept only when it is one of the shape's targets. PREFIX/BASE
     lines at the head of the `sh:select` move above the wrapper, since a
@@ -221,7 +221,7 @@ def build_shape_query(constraint: SparqlConstraint, graph_uri: str) -> str:
     header = "\n".join([*prefixes, *prologue])
     return f"""{header}
 SELECT *
-FROM <{graph_uri}>
+FROM <{graph_iri}>
 WHERE {{
   {{
     {select.strip()}
@@ -236,7 +236,7 @@ WHERE {{
 # ---------------------------------------------------------------------------
 def insert_triples_sparql(
     client: SPARQLWrapper,
-    graph_uri: str,
+    graph_iri: str,
     triple_stream: Iterable[str],
     chunk_size: int,
 ) -> int:
@@ -244,7 +244,7 @@ def insert_triples_sparql(
 
     Args:
         client: An instantiated and configured SPARQLWrapper client.
-        graph_uri: The URI of the target named graph.
+        graph_iri: The IRI of the target named graph.
         triple_stream: An iterable yielding individual SPARQL triple strings.
         chunk_size: Maximum number of triples to insert per SPARQL query.
 
@@ -260,7 +260,7 @@ def insert_triples_sparql(
 
             query = f"""
             INSERT DATA {{
-            GRAPH <{graph_uri}> {{
+            GRAPH <{graph_iri}> {{
                 {triples_payload}
             }}
             }}"""
@@ -272,12 +272,12 @@ def insert_triples_sparql(
 
 
 def delete_triples_sparql(
-    client: SPARQLWrapper, graph_uri: str, triples: Iterable[str]
+    client: SPARQLWrapper, graph_iri: str, triples: Iterable[str]
 ) -> None:
     """Deletes the given triples (formatted as by `format_triple`) from a graph."""
     if payload := "\n".join(triples):
         _execute_update_query(
-            client, f"DELETE DATA {{ GRAPH <{graph_uri}> {{ {payload} }} }}"
+            client, f"DELETE DATA {{ GRAPH <{graph_iri}> {{ {payload} }} }}"
         )
 
 
@@ -303,13 +303,13 @@ class TripleBuffer:
             added += 1
         return added
 
-    def flush(self, client: SPARQLWrapper, graph_uri: str, chunk_size: int) -> int:
-        """Inserts every buffered triple into `graph_uri` and clears the buffer."""
+    def flush(self, client: SPARQLWrapper, graph_iri: str, chunk_size: int) -> int:
+        """Inserts every buffered triple into `graph_iri` and clears the buffer."""
         if not self._triples:
             return 0
         count = insert_triples_sparql(
             client=client,
-            graph_uri=graph_uri,
+            graph_iri=graph_iri,
             triple_stream=iter(self._triples),
             chunk_size=chunk_size,
         )
@@ -317,7 +317,7 @@ class TripleBuffer:
         return count
 
     def flush_if_full(
-        self, client: SPARQLWrapper, graph_uri: str, chunk_size: int
+        self, client: SPARQLWrapper, graph_iri: str, chunk_size: int
     ) -> int:
         """Flushes if the buffer holds at least `chunk_size` triples, else no-ops.
 
@@ -325,12 +325,12 @@ class TripleBuffer:
         """
         if len(self._triples) < chunk_size:
             return 0
-        return self.flush(client=client, graph_uri=graph_uri, chunk_size=chunk_size)
+        return self.flush(client=client, graph_iri=graph_iri, chunk_size=chunk_size)
 
 
 def insert_triples_bulk(
     client: SPARQLWrapper,
-    graph_uri: str,
+    graph_iri: str,
     triples: Iterator[str],
     chunk_size: int = 10000,
 ) -> int:
@@ -345,14 +345,14 @@ def insert_triples_bulk(
     Dispatches to the right protocol based on the client's endpoint:
 
     - GraphDB (RDF4J): streams batches to the repository's `/statements` endpoint (the
-      RDF4J "add statements" REST API) with `context=<graph_uri>` so each batch lands
+      RDF4J "add statements" REST API) with `context=<graph_iri>` so each batch lands
       directly in the target named graph.
     - Virtuoso: streams batches to `sparql-graph-crud-auth` (the SPARQL 1.1 Graph Store
       HTTP Protocol endpoint).
 
     Args:
         client: An instantiated and configured SPARQLWrapper client.
-        graph_uri: Target named graph URI.
+        graph_iri: Target named graph IRI.
         triples: Iterator yielding N-Triple formatted strings.
         chunk_size: Number of triples to send per HTTP POST request.
 
@@ -366,10 +366,10 @@ def insert_triples_bulk(
 
     if is_graphdb:
         url = _get_update_client(client).endpoint
-        params = {"context": f"<{graph_uri}>"}
+        params = {"context": f"<{graph_iri}>"}
     else:
         url = str(URL(client.endpoint).with_name("sparql-graph-crud-auth"))
-        params = {"graph-uri": graph_uri}
+        params = {"graph-uri": graph_iri}
 
     headers = {"Content-Type": "application/n-triples"}
 
@@ -419,13 +419,13 @@ def _write_nt_response(response: requests.Response, f: BinaryIO) -> int:
 
 
 def export_graph_nt(
-    client: SPARQLWrapper, graph_uri: str, nt_path: Path, page_size: int = 5000
+    client: SPARQLWrapper, graph_iri: str, nt_path: Path, page_size: int = 5000
 ) -> int:
     """Writes a named graph to an N-Triples file, the read counterpart of
     `insert_triples_bulk`. Dispatches on the client's endpoint:
 
     - GraphDB (RDF4J): one `GET` on the repository's `/statements` endpoint
-      with `context=<graph_uri>` and `infer=false` (explicit statements only),
+      with `context=<graph_iri>` and `infer=false` (explicit statements only),
       which returns the whole graph.
     - Virtuoso: its Graph Store endpoint (`sparql-graph-crud-auth`) stops at
       `ResultSetMaxRows` triples, so the graph is read with CONSTRUCT queries
@@ -437,7 +437,7 @@ def export_graph_nt(
 
     Args:
         client: An instantiated and configured SPARQLWrapper client.
-        graph_uri: The named graph to export.
+        graph_iri: The named graph to export.
         nt_path: The .nt file to write. Its parent folder must exist.
         page_size: Triples per CONSTRUCT query (Virtuoso only).
 
@@ -454,7 +454,7 @@ def export_graph_nt(
         session.auth = _rest_auth(client)
 
         if "/repositories/" in client.endpoint:
-            params = {"context": f"<{graph_uri}>", "infer": "false"}
+            params = {"context": f"<{graph_iri}>", "infer": "false"}
             url = _get_update_client(client).endpoint
             with session.get(url, params=params, headers=headers, stream=True) as r:
                 return _write_nt_response(r, f)
@@ -466,7 +466,7 @@ def export_graph_nt(
             WHERE {{
               {{
                 SELECT ?s ?p ?o
-                WHERE {{ GRAPH <{graph_uri}> {{ ?s ?p ?o }} }}
+                WHERE {{ GRAPH <{graph_iri}> {{ ?s ?p ?o }} }}
                 ORDER BY ?s ?p ?o
               }}
             }}
@@ -476,14 +476,14 @@ def export_graph_nt(
             ) as r:
                 page = _write_nt_response(r, f)
             written += page
-            logger.debug("Exported %d triples from <%s>.", written, graph_uri)
+            logger.debug("Exported %d triples from <%s>.", written, graph_iri)
             if page < page_size:
                 return written
 
 
 def insert_graph(
     client: SPARQLWrapper,
-    graph_uri: str,
+    graph_iri: str,
     chunk_size: int,
     triple_file: Path | str,
     term_mapping: dict[str, str] | None = None,
@@ -496,19 +496,17 @@ def insert_graph(
 
     Args:
         client: The SPARQL wrapper client used to execute queries.
-        graph_uri: The URI of the named graph to overwrite.
+        graph_iri: The IRI of the named graph to overwrite.
         chunk_size: The number of triples to insert per batch.
         triple_file: The local file path to the .nt or .tsv file.
-        term_mapping: Mapping of bare terms to their namespace URIs (see
-            `utils.format_term`). Required when `triple_file` is a .tsv file,
-            whose subject/predicate/object columns are unqualified terms, turned
-            into IRIs by `triples.tsv_term_to_nt`; ignored for .nt files, which
-            are already fully qualified.
+        term_mapping: Deprecated mapping of bare terms to their namespace IRIs (see
+            `triples.tsv_term_to_nt`). Only needed for a .tsv file with bare terms;
+            ignored for .nt files.
 
     Raises:
         ValueError: If `triple_file` does not point to an existing file, is a
-            .tsv file and no `term_mapping` is given, or has a .tsv line without
-            three non-empty fields.
+            .tsv file with a bare term that `term_mapping` has no namespace for, or
+            has a .tsv line without three non-empty fields.
     """
 
     triple_file = Path(triple_file)
@@ -516,10 +514,8 @@ def insert_graph(
         raise ValueError("Invalid input file: %s", triple_file)
 
     is_tsv = triple_file.suffix.lower() == ".tsv"
-    if is_tsv and term_mapping is None:
-        raise ValueError("A term_mapping is required to load a .tsv file.")
 
-    clear_graph(client, graph_uri)
+    clear_graph(client, graph_iri)
 
     def _nt_stream(file_path: Path) -> Iterator[str]:
         """Streams triples locally from an .nt file, already fully qualified."""
@@ -531,7 +527,7 @@ def insert_graph(
 
     def _tsv_stream(file_path: Path, mapping: dict[str, str]) -> Iterator[str]:
         """Streams triples from a tab-separated (subject, predicate, object)
-        file, resolving each bare term to a full URI via `mapping`."""
+        file, resolving any bare term to a full IRI via `mapping`."""
         for number, triple in read_tsv(file_path):
             if triple is None:
                 raise ValueError(
@@ -540,62 +536,62 @@ def insert_graph(
             yield tsv_triple_to_nt(triple, mapping)
 
     iterator = (
-        _tsv_stream(triple_file, cast(dict[str, str], term_mapping))
+        _tsv_stream(triple_file, term_mapping or {})
         if is_tsv
         else _nt_stream(triple_file)
     )
 
-    n = insert_triples_bulk(client, graph_uri, iterator, chunk_size)
+    n = insert_triples_bulk(client, graph_iri, iterator, chunk_size)
     logger.debug(
-        "Inserted %d triples to <%s> from '%s'.", n, graph_uri, triple_file.name
+        "Inserted %d triples to <%s> from '%s'.", n, graph_iri, triple_file.name
     )
 
 
-def clear_graph(client: SPARQLWrapper, graph_uri: str) -> None:
+def clear_graph(client: SPARQLWrapper, graph_iri: str) -> None:
     """Removes all triples from a specified named graph.
 
     Args:
         client: The SPARQL wrapper client used to execute queries.
-        graph_uri: The URI of the named graph to clear.
+        graph_iri: The IRI of the named graph to clear.
 
     Raises:
         Exception: If the SPARQL CLEAR operation fails.
     """
-    _execute_update_query(client, f"CLEAR SILENT GRAPH <{graph_uri}>")
+    _execute_update_query(client, f"CLEAR SILENT GRAPH <{graph_iri}>")
 
 
 def copy_graph(
-    client: SPARQLWrapper, source_graph_uri: str, target_graph_uri: str
+    client: SPARQLWrapper, source_graph_iri: str, target_graph_iri: str
 ) -> None:
     """Copy all contents from a graph to another.
 
     Args:
         client: The SPARQL wrapper client used to execute queries.
-        source_graph_uri: The URI of the named graph to copy from.
-        target_graph_uri: The URI of the named graph to copy to.
+        source_graph_iri: The IRI of the named graph to copy from.
+        target_graph_iri: The IRI of the named graph to copy to.
 
     Raises:
         Exception: If the SPARQL COPY operation fails.
     """
-    query = f"COPY GRAPH <{source_graph_uri}> TO GRAPH <{target_graph_uri}>"
+    query = f"COPY GRAPH <{source_graph_iri}> TO GRAPH <{target_graph_iri}>"
     _execute_update_query(client, query)
     logger.debug(
-        "Successfully copied <%s> to <%s>.", source_graph_uri, target_graph_uri
+        "Successfully copied <%s> to <%s>.", source_graph_iri, target_graph_iri
     )
 
 
 def copy_predicates(
     client: SPARQLWrapper,
-    source_graph_uri: str,
-    target_graph_uri: str,
+    source_graph_iri: str,
+    target_graph_iri: str,
     predicates: Iterable[str],
 ) -> dict[str, int]:
     """Adds every triple of some predicates from one graph to another, unchanged.
 
     Args:
         client: The SPARQL wrapper client used to execute queries.
-        source_graph_uri: The URI of the named graph to copy from.
-        target_graph_uri: The URI of the named graph to copy to.
+        source_graph_iri: The IRI of the named graph to copy from.
+        target_graph_iri: The IRI of the named graph to copy to.
         predicates: The predicates, formatted as in the queries (`<IRI>`).
 
     Returns:
@@ -606,63 +602,62 @@ def copy_predicates(
     if not predicates:
         return {}
     query = f"""
-    INSERT {{ GRAPH <{target_graph_uri}> {{ ?s ?p ?o }} }}
+    INSERT {{ GRAPH <{target_graph_iri}> {{ ?s ?p ?o }} }}
     WHERE {{
       VALUES ?p {{ {" ".join(predicates)} }}
-      GRAPH <{source_graph_uri}> {{ ?s ?p ?o }}
+      GRAPH <{source_graph_iri}> {{ ?s ?p ?o }}
     }}"""
     _execute_update_query(client, query)
-    return {p: get_frequency(client, p, source_graph_uri) for p in predicates}
+    return {p: get_frequency(client, p, source_graph_iri) for p in predicates}
 
 
 def initialize_graph(
     client: SPARQLWrapper,
     source: str | None,
-    new_graph_uri: str,
+    new_graph_iri: str,
     chunk_size: int,
     term_mapping: dict[str, str] | None = None,
 ) -> None:
-    """Overwrites the new graph URI's content with the source's content.
+    """Overwrites the new graph IRI's content with the source's content.
 
     Args:
         client: Wrapper for SPARQL queries.
-        source: A .nt/.tsv file path or a Graph URI. If None, the graph is only
+        source: A .nt/.tsv file path or a Graph IRI. If None, the graph is only
             cleared.
-        new_graph_uri: URI where the source content will be written.
+        new_graph_iri: IRI where the source content will be written.
         chunk_size: Maximum number of triples to insert per SPARQL query.
-        term_mapping: Mapping of bare terms to their namespace URIs (see
-            `utils.format_term`). Required when `source` is a .tsv file;
-            ignored for .nt files and Graph URIs.
+        term_mapping: Deprecated mapping of bare terms to their namespace IRIs (see
+            `insert_graph`). Only needed for a .tsv file with bare terms.
 
     Raises:
         ValueError: If the source format is not valid (neither a .nt/.tsv file
-            nor a URI).
+            nor an IRI).
     """
 
     if source is None:
-        clear_graph(client, new_graph_uri)
-        logger.debug("Initializated empty graph at <%s>.", new_graph_uri)
+        clear_graph(client, new_graph_iri)
+        logger.debug("Initializated empty graph at <%s>.", new_graph_iri)
         return
 
     clean_source = str(source).strip("<>")
-    clean_target = new_graph_uri.strip("<>")
+    clean_target = new_graph_iri.strip("<>")
     is_triple_file = clean_source.endswith((".nt", ".tsv"))
-    is_uri = clean_source.startswith(("http:", "https:"))
+    is_iri = clean_source.startswith(("http:", "https:"))
 
-    if not (is_triple_file or is_uri):
+    if not (is_triple_file or is_iri):
         raise ValueError(
-            f"Invalid source '{source}'. Expected a .nt/.tsv file or a URI."
+            f"Invalid source '{source}'. Expected a .nt/.tsv file or an IRI."
         )
 
-    if is_uri and clean_source == clean_target:
+    if is_iri and clean_source == clean_target:
         return
 
-    clear_graph(client, new_graph_uri)
+    clear_graph(client, new_graph_iri)
 
     if is_triple_file:
         insert_graph(
             client=client,
-            graph_uri=new_graph_uri,
+            graph_iri=new_graph_iri,
             triple_file=source,
             chunk_size=chunk_size,
             term_mapping=term_mapping,
@@ -671,22 +666,22 @@ def initialize_graph(
     else:
         copy_graph(
             client=client,
-            source_graph_uri=clean_source,
-            target_graph_uri=new_graph_uri,
+            source_graph_iri=clean_source,
+            target_graph_iri=new_graph_iri,
         )
 
 
 # ---------------------------------------------------------------------------
 # Query metrics.
 # ---------------------------------------------------------------------------
-def get_predicate_frequencies(client: SPARQLWrapper, graph_uri: str) -> dict[str, int]:
+def get_predicate_frequencies(client: SPARQLWrapper, graph_iri: str) -> dict[str, int]:
     """Retrieves all unique predicates in the graph and the frequency of each one."""
 
     predicate_frequencies: dict[str, int] = {}
     query = f"""
         SELECT ?predicate (COUNT(*) AS ?frequency)
         WHERE {{
-          GRAPH <{graph_uri}> {{
+          GRAPH <{graph_iri}> {{
             ?s ?predicate ?o .
           }}
         }}
@@ -705,7 +700,7 @@ def get_predicate_frequencies(client: SPARQLWrapper, graph_uri: str) -> dict[str
     return predicate_frequencies
 
 
-def get_domain(client: SPARQLWrapper, graph_uri: str, predicate: str) -> dict[str, int]:
+def get_domain(client: SPARQLWrapper, graph_iri: str, predicate: str) -> dict[str, int]:
     """Retrieves the distribution of subjects for a predicate in a graph."""
 
     domain: dict[str, int] = {}
@@ -713,7 +708,7 @@ def get_domain(client: SPARQLWrapper, graph_uri: str, predicate: str) -> dict[st
     query = f"""
     SELECT ?subject (COUNT(*) AS ?count)
     WHERE {{
-      GRAPH <{graph_uri}> {{
+      GRAPH <{graph_iri}> {{
         ?subject {predicate} ?o
       }}
     }}
@@ -722,7 +717,7 @@ def get_domain(client: SPARQLWrapper, graph_uri: str, predicate: str) -> dict[st
 
     if results := execute_select_query(client, query):
         for row in results:
-            subject = f"<{row['subject']['value']}>"
+            subject = binding_to_term(row["subject"])
             frequency = int(row["count"]["value"])
             domain[subject] = frequency
 
@@ -732,7 +727,7 @@ def get_domain(client: SPARQLWrapper, graph_uri: str, predicate: str) -> dict[st
     return domain
 
 
-def get_range(client: SPARQLWrapper, graph_uri: str, predicate: str) -> dict[str, int]:
+def get_range(client: SPARQLWrapper, graph_iri: str, predicate: str) -> dict[str, int]:
     """Retrieves the distribution of objects for a predicate in a graph."""
 
     p_range: dict[str, int] = {}
@@ -740,7 +735,7 @@ def get_range(client: SPARQLWrapper, graph_uri: str, predicate: str) -> dict[str
     query = f"""
     SELECT ?obj (COUNT(*) AS ?count)
     WHERE {{
-      GRAPH <{graph_uri}> {{
+      GRAPH <{graph_iri}> {{
         ?s {predicate} ?obj
       }}
     }}
@@ -749,7 +744,7 @@ def get_range(client: SPARQLWrapper, graph_uri: str, predicate: str) -> dict[str
 
     if results := execute_select_query(client, query):
         for row in results:
-            obj = f"<{row['obj']['value']}>"
+            obj = binding_to_term(row["obj"])
             frequency = int(row["count"]["value"])
             p_range[obj] = frequency
         return p_range
@@ -758,13 +753,13 @@ def get_range(client: SPARQLWrapper, graph_uri: str, predicate: str) -> dict[str
     return p_range
 
 
-def get_reflexivity(client: SPARQLWrapper, graph_uri: str, predicate: str) -> int:
+def get_reflexivity(client: SPARQLWrapper, graph_iri: str, predicate: str) -> int:
     """Retrieves how many triples with this predicate are reflexive (obj == subj)."""
 
     query = f"""
     SELECT (COUNT(*) AS ?c)
     WHERE {{
-      GRAPH <{graph_uri}> {{
+      GRAPH <{graph_iri}> {{
         ?s {predicate} ?s
       }}
     }}"""
@@ -778,7 +773,7 @@ def _count_head_bindings(
     client: SPARQLWrapper,
     rule: HornRule,
     patterns: Iterable[Atom | str],
-    graph_uri: str,
+    graph_iri: str,
     count_name: str,
 ) -> int:
     """Returns the number of distinct bindings of the rule's head variables that
@@ -790,7 +785,7 @@ def _count_head_bindings(
     query = f"""
     SELECT (COUNT(*) AS ?count) WHERE {{
       SELECT DISTINCT {proj} WHERE {{
-        GRAPH <{graph_uri}> {{
+        GRAPH <{graph_iri}> {{
           {where}
         }}
       }}
@@ -800,27 +795,27 @@ def _count_head_bindings(
         return int(results[0]["count"]["value"])
 
     logger.warning(
-        "Retrieved None for %s %s in %s.", rule.rule_id, count_name, graph_uri
+        "Retrieved None for %s %s in %s.", rule.rule_id, count_name, graph_iri
     )
     return 0
 
 
-def get_support(client: SPARQLWrapper, rule: HornRule, graph_uri: str) -> int:
+def get_support(client: SPARQLWrapper, rule: HornRule, graph_iri: str) -> int:
     """Returns the support for the rule in the graph: the head bindings for which
     the body and the head hold."""
     return _count_head_bindings(
-        client, rule, [*rule.body, rule.head], graph_uri, "support"
+        client, rule, [*rule.body, rule.head], graph_iri, "support"
     )
 
 
-def get_body_size(client: SPARQLWrapper, rule: HornRule, graph_uri: str) -> int:
+def get_body_size(client: SPARQLWrapper, rule: HornRule, graph_iri: str) -> int:
     """Returns the rule's body size in the graph, the denominator of its std
     confidence: the head bindings for which the body holds."""
-    return _count_head_bindings(client, rule, rule.body, graph_uri, "body size")
+    return _count_head_bindings(client, rule, rule.body, graph_iri, "body size")
 
 
 def get_pca_body_size(
-    client: SPARQLWrapper, rule: HornRule, graph_uri: str
+    client: SPARQLWrapper, rule: HornRule, graph_iri: str
 ) -> int | None:
     """Returns the rule's PCA body size in the graph, the denominator of its PCA
     confidence: the head bindings for which the body holds and the rule's
@@ -844,7 +839,7 @@ def get_pca_body_size(
             f"head {head}."
         )
     return _count_head_bindings(
-        client, rule, [*rule.body, pca_head], graph_uri, "PCA body size"
+        client, rule, [*rule.body, pca_head], graph_iri, "PCA body size"
     )
 
 
@@ -878,7 +873,7 @@ def has_solution(client: SPARQLWrapper, query: str) -> bool:
 
 
 def build_head_impact_query(
-    rule: HornRule, subject: str, obj: str, graph_uri: str
+    rule: HornRule, subject: str, obj: str, graph_iri: str
 ) -> str | None:
     """Builds a query with a solution iff adding the head triple
     `(subject head-predicate obj)` would raise the rule's support:
@@ -894,7 +889,7 @@ def build_head_impact_query(
     return f"""
     SELECT * WHERE {{
       {_values_clause(binding)}
-      GRAPH <{graph_uri}> {{
+      GRAPH <{graph_iri}> {{
           {patterns}
       }}
     }} LIMIT 1"""
@@ -918,7 +913,7 @@ def _supported_patterns(rule: HornRule) -> list[str]:
 
 
 def build_body_impact_query(
-    rule: HornRule, atom: Atom, subject: str, obj: str, graph_uri: str
+    rule: HornRule, atom: Atom, subject: str, obj: str, graph_iri: str
 ) -> str | None:
     """Builds a query returning the head bindings (head variables, sorted, then
     `?present`) of the new body groundings that adding the triple
@@ -958,15 +953,15 @@ def build_body_impact_query(
     return f"""
     SELECT DISTINCT {proj} ?present WHERE {{
       {_values_clause(binding)}
-      GRAPH <{graph_uri}> {{
+      GRAPH <{graph_iri}> {{
           {newline.join(patterns)}
       }}
       FILTER NOT EXISTS {{
-        GRAPH <{graph_uri}> {{
+        GRAPH <{graph_iri}> {{
           {newline.join(_supported_patterns(rule))}
         }}
       }}
-      BIND (EXISTS {{ GRAPH <{graph_uri}> {{ {rule.head} . }} }} AS ?present)
+      BIND (EXISTS {{ GRAPH <{graph_iri}> {{ {rule.head} . }} }} AS ?present)
     }}"""
 
 
@@ -979,7 +974,7 @@ def get_new_head_bindings(
     names = [v[1:] for v in sorted(rule.get_head_variables())]
     return [
         (
-            tuple(format_term(row[name]["value"]) for name in names),
+            tuple(binding_to_term(row[name]) for name in names),
             row["present"]["value"] == "true",
         )
         for row in execute_select_query(client, query)
@@ -991,7 +986,7 @@ def get_unsupported_head_bindings(
     rule: HornRule,
     atoms: Iterable[Atom],
     variables: Iterable[str],
-    graph_uri: str,
+    graph_iri: str,
     limit: int,
 ) -> list[dict[str, str]]:
     """Returns up to `limit` distinct bindings of `variables` that satisfy `atoms`
@@ -1006,29 +1001,29 @@ def get_unsupported_head_bindings(
 
     query = f"""
     SELECT DISTINCT {proj} WHERE {{
-      GRAPH <{graph_uri}> {{
+      GRAPH <{graph_iri}> {{
           {patterns}
       }}
       FILTER NOT EXISTS {{
-        GRAPH <{graph_uri}> {{
+        GRAPH <{graph_iri}> {{
           {supported}
         }}
       }}
     }} LIMIT {limit}"""
 
     return [
-        {f"?{name}": format_term(cell["value"]) for name, cell in row.items()}
+        {f"?{name}": binding_to_term(cell) for name, cell in row.items()}
         for row in execute_select_query(client, query)
     ]
 
 
 def count_producible_heads(
-    client: SPARQLWrapper, rule: HornRule, atoms: Iterable[Atom], graph_uri: str
+    client: SPARQLWrapper, rule: HornRule, atoms: Iterable[Atom], graph_iri: str
 ) -> int:
     """Returns how many different heads the bodies formed by `atoms` can produce.
 
     This counts the distinct head-variable bindings that satisfy `atoms` in
-    `graph_uri`, without requiring the head atom to be present (see `get_support`
+    `graph_iri`, without requiring the head atom to be present (see `get_support`
     for the support of the rule itself). While F0 is being built, the head
     predicate is deducible and absent from it, so this is the amount of the rule's
     support that the triples already in F0 will yield once the head is derived.
@@ -1047,7 +1042,7 @@ def count_producible_heads(
         query = f"""
     SELECT (COUNT(*) AS ?heads) WHERE {{
       SELECT DISTINCT {proj} WHERE {{
-        GRAPH <{graph_uri}> {{
+        GRAPH <{graph_iri}> {{
           {patterns}
         }}
       }}
@@ -1057,7 +1052,7 @@ def count_producible_heads(
         query = f"""
     SELECT (COUNT(*) AS ?heads) WHERE {{
       SELECT * WHERE {{
-        GRAPH <{graph_uri}> {{
+        GRAPH <{graph_iri}> {{
           {patterns}
         }}
       }} LIMIT 1
@@ -1072,12 +1067,12 @@ def get_atom_bindings(
     client: SPARQLWrapper,
     atoms: Iterable[Atom],
     variables: Iterable[str],
-    graph_uri: str,
+    graph_iri: str,
     limit: int,
 ) -> list[dict[str, str]]:
     """Returns up to `limit` distinct bindings of `variables` that satisfy `atoms`.
 
-    Values come back as bracketed terms (`<uri>`), the same form used by the keys of
+    Values come back as bracketed terms (`<iri>`), the same form used by the keys of
     predicate profiles. With no variables to project, the result is `[{}]` if the
     atoms hold in the graph and `[]` otherwise.
     """
@@ -1086,7 +1081,7 @@ def get_atom_bindings(
 
     query = f"""
     SELECT DISTINCT {proj}
-    FROM <{graph_uri}>
+    FROM <{graph_iri}>
     WHERE {{
       {patterns}
     }} LIMIT {limit if proj != "*" else 1}"""
@@ -1095,18 +1090,18 @@ def get_atom_bindings(
     if proj == "*":
         return [{}] if rows else []
     return [
-        {f"?{name}": format_term(cell["value"]) for name, cell in row.items()}
+        {f"?{name}": binding_to_term(cell) for name, cell in row.items()}
         for row in rows
     ]
 
 
-def get_frequency(client: SPARQLWrapper, predicate: str, graph_uri: str) -> int:
+def get_frequency(client: SPARQLWrapper, predicate: str, graph_iri: str) -> int:
     """Returns the number of times a predicate appears in the graph."""
 
     query = f"""
     SELECT (COUNT(*) AS ?frequency)
     WHERE {{
-      GRAPH <{graph_uri}> {{
+      GRAPH <{graph_iri}> {{
         ?s {predicate} ?o .
       }}
     }}"""
@@ -1114,17 +1109,17 @@ def get_frequency(client: SPARQLWrapper, predicate: str, graph_uri: str) -> int:
     if results := execute_select_query(client, query):
         return int(results[0]["frequency"]["value"])
 
-    logger.warning("Retrieved None for %s frequency in %s.", predicate, graph_uri)
+    logger.warning("Retrieved None for %s frequency in %s.", predicate, graph_iri)
     return 0
 
 
-def get_triple_count(client: SPARQLWrapper, graph_uri: str) -> int:
+def get_triple_count(client: SPARQLWrapper, graph_iri: str) -> int:
     """Returns the total triples in a graph."""
 
     query = f"""
     SELECT (COUNT(*) AS ?total)
     WHERE {{
-      GRAPH <{graph_uri}> {{
+      GRAPH <{graph_iri}> {{
         ?s ?p ?o .
       }}
     }}"""
@@ -1132,10 +1127,10 @@ def get_triple_count(client: SPARQLWrapper, graph_uri: str) -> int:
     if results := execute_select_query(client, query):
         total_triples = int(results[0]["total"]["value"])
         if total_triples == 0:
-            logger.warning("Retrieved 0 triples from %s.", graph_uri)
+            logger.warning("Retrieved 0 triples from %s.", graph_iri)
 
         return total_triples
-    logger.warning("Retrieved None for total triples in %s.", graph_uri)
+    logger.warning("Retrieved None for total triples in %s.", graph_iri)
     return 0
 
 
@@ -1144,12 +1139,12 @@ def get_triple_count(client: SPARQLWrapper, graph_uri: str) -> int:
 # ---------------------------------------------------------------------------
 def get_existing_triples(
     client: SPARQLWrapper,
-    graph_uri: str,
+    graph_iri: str,
     candidate_triples: Iterable[str],
     term_mapping: dict[str, str],
     chunk_size: int,
 ) -> set[str]:
-    """Return triples from 'candidate_triples' that already exist in 'graph_uri'."""
+    """Return triples from 'candidate_triples' that already exist in 'graph_iri'."""
     existing_triples = set()
 
     for chunk in _chunk_iter(candidate_triples, chunk_size):
@@ -1159,7 +1154,7 @@ def get_existing_triples(
         query = f"""
             SELECT ?s ?p ?o
             WHERE {{
-                GRAPH <{graph_uri}> {{
+                GRAPH <{graph_iri}> {{
                     ?s ?p ?o .
                     VALUES (?s ?p ?o) {{ {values_clause} }}
                 }}

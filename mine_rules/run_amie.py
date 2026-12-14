@@ -23,6 +23,10 @@ Rules are sorted by std_confidence, then pca_confidence, both descending
 Example:
 
     python mine_rules/run_amie.py exp_datasets/french/french.unified.tsv
+
+The rules name relations exactly as the input file does. Mine from a file with full
+IRIs and literals (`<iri>`, `"text"^^<datatype>`, as `skgg.cli.graph download` writes
+them): with bare names, an entity and a string that read the same are one node.
 """
 
 from __future__ import annotations
@@ -96,6 +100,11 @@ def format_body(body_text: str) -> str:
     constraints) to recover them.
     """
     tokens = body_text.split()
+    if sum("!=" not in token for token in tokens) % 3:
+        raise ValueError(
+            f"Can't split '{body_text}' into atoms: constants with spaces are not "
+            "supported."
+        )
     atoms = []
     i = 0
     while i < len(tokens):

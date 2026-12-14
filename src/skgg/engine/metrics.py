@@ -22,9 +22,9 @@ from skgg.core.queries import (
 logger = logging.getLogger(__name__)
 
 
-def _sanitize_uri_for_filename(uri: str) -> str:
-    """Turns a graph URI into a safe, readable filename stem."""
-    return re.sub(r"[^A-Za-z0-9]+", "_", uri.strip("<>")).strip("_")
+def _sanitize_iri_for_filename(iri: str) -> str:
+    """Turns a graph IRI into a safe, readable filename stem."""
+    return re.sub(r"[^A-Za-z0-9]+", "_", iri.strip("<>")).strip("_")
 
 
 # ---------------------------------------------------------------------------
@@ -41,13 +41,13 @@ class PredicateProfile:
     closed: bool = False
 
 
-def _dump_metrics_for_debugging(metrics: "GraphMetrics", graph_uri: str) -> None:
-    """Writes `metrics` to logs/metrics/<sanitized graph_uri>.json for ad hoc
+def _dump_metrics_for_debugging(metrics: "GraphMetrics", graph_iri: str) -> None:
+    """Writes `metrics` to logs/metrics/<sanitized graph_iri>.json for ad hoc
     inspection -- nothing in the pipeline reads this back; it exists purely
     so predicate profiles can be consulted without re-querying the graph.
     """
     output_path = (
-        Path("logs") / "metrics" / f"{_sanitize_uri_for_filename(graph_uri)}.json"
+        Path("logs") / "metrics" / f"{_sanitize_iri_for_filename(graph_iri)}.json"
     )
     output_path.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -66,32 +66,32 @@ class GraphMetrics:
     profiles: dict[str, PredicateProfile]
 
     @classmethod
-    def from_uri(cls, client: SPARQLWrapper, graph_uri: str) -> "GraphMetrics":
+    def from_iri(cls, client: SPARQLWrapper, graph_iri: str) -> "GraphMetrics":
         """Instantiates GraphMetrics by delegating aggregation to the SPARQL endpoint.
 
         Scales efficiently by querying distributions per-predicate, avoiding massive
         data transfers and database ResultSetMaxRows limits.
 
         As a side effect, also dumps the resulting metrics to
-        logs/metrics/<graph_uri>.json for ad hoc debugging -- see
+        logs/metrics/<graph_iri>.json for ad hoc debugging -- see
         `_dump_metrics_for_debugging`; nothing in the pipeline reads it back.
         """
 
-        triple_count = get_triple_count(client, graph_uri)
+        triple_count = get_triple_count(client, graph_iri)
         logger.debug(
-            "Retrieving metrics from <%s> (%d triples).", graph_uri, triple_count
+            "Retrieving metrics from <%s> (%d triples).", graph_iri, triple_count
         )
         profiles: dict[str, PredicateProfile] = {}
 
-        predicates = get_predicate_frequencies(client, graph_uri) or {}
+        predicates = get_predicate_frequencies(client, graph_iri) or {}
 
         for predicate, frequency in predicates.items():
             if not predicate.startswith("<"):
                 predicate = f"<{predicate}>"
 
-            reflexivity = get_reflexivity(client, graph_uri, predicate)
-            domain = get_domain(client, graph_uri, predicate)
-            p_range = get_range(client, graph_uri, predicate)
+            reflexivity = get_reflexivity(client, graph_iri, predicate)
+            domain = get_domain(client, graph_iri, predicate)
+            p_range = get_range(client, graph_iri, predicate)
 
             profiles[predicate] = PredicateProfile(
                 frequency=frequency,
@@ -105,5 +105,5 @@ class GraphMetrics:
                 raise ValueError(f"Error ?f en {predicate} domain.")
 
         metrics = cls(profiles=profiles)
-        _dump_metrics_for_debugging(metrics, graph_uri)
+        _dump_metrics_for_debugging(metrics, graph_iri)
         return metrics

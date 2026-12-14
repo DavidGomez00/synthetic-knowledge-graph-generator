@@ -1,6 +1,6 @@
-"""Completes a graph with a rule set: copies a base graph (a graph URI, or a
+"""Completes a graph with a rule set: copies a base graph (a graph IRI, or a
 .nt/.tsv file loaded directly) into the complete graph (default: the config's
-base graph, `GraphConfig.base_uri`), then applies every rule to it until a pass
+base graph, `graph.base_graph`), then applies every rule to it until a pass
 adds nothing (`engine.completion.complete_graph`). If the base graph is the
 complete graph, it is completed in place without being copied.
 
@@ -10,7 +10,7 @@ base graph is only completed with std confidence 1 rules, so `--pca-conf` is
 refused when the complete graph is the config's base graph.
 
 Settings come from flags, from a config file (`-f`), or from both, in which case
-the flags win. Without a config file the source, rules file and namespace are
+the flags win. Without a config file the source, rules file and complete graph are
 required, and the database connection falls back to the
 `DataConfig`/`DatabaseAuthConfig` defaults."""
 
@@ -21,7 +21,12 @@ from pathlib import Path
 from SPARQLWrapper import SPARQLWrapper
 from yarl import URL
 
-from skgg.cli.common import add_config_args, load_config
+from skgg.cli.common import (
+    add_config_args,
+    add_iri_arg,
+    add_namespace_arg,
+    load_config,
+)
 from skgg.core.config import DatabaseAuthConfig, DataConfig
 from skgg.core.queries import get_triple_count
 from skgg.core.rules import DEFAULT_STD_THRESHOLD, HornRule, parse_rule_set
@@ -38,12 +43,12 @@ def complete(
     rules: dict[str, HornRule],
     term_mapping: dict[str, str],
     source: str,
-    complete_uri: str,
+    complete_iri: str,
     chunk_size: int,
 ) -> int:
-    """Overwrites `complete_uri` with `source` (a graph URI or a .nt/.tsv file)
+    """Overwrites `complete_iri` with `source` (a graph IRI or a .nt/.tsv file)
     completed with `rules`, applying them until a pass adds nothing. If `source`
-    is `complete_uri`, the graph is not copied and only the derived triples are
+    is `complete_iri`, the graph is not copied and only the derived triples are
     added to it.
 
     Returns:
@@ -54,15 +59,15 @@ def complete(
         rules=rules,
         term_mapping=term_mapping,
         source=source,
-        target_uri=complete_uri,
+        target_iri=complete_iri,
         chunk_size=chunk_size,
         label="complete",
     )
-    total = get_triple_count(client, complete_uri)
-    if source == complete_uri:
+    total = get_triple_count(client, complete_iri)
+    if source == complete_iri:
         logger.info(
             "Completed <%s> in place: %d existing triples + %d derived = %d triples.",
-            complete_uri,
+            complete_iri,
             total - added,
             added,
             total,
@@ -71,7 +76,7 @@ def complete(
         logger.info(
             "Completed %s into <%s>: %d source triples + %d derived = %d triples.",
             source,
-            complete_uri,
+            complete_iri,
             total - added,
             added,
             total,
@@ -81,24 +86,24 @@ def complete(
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Complete a graph (a graph URI or a .nt/.tsv file) with a rule "
-        "set into --complete-uri, applying every rule until a pass adds nothing. "
-        "If the source is --complete-uri, it is completed in place. "
+        description="Complete a graph (a graph IRI or a .nt/.tsv file) with a rule "
+        "set into --complete-iri, applying every rule until a pass adds nothing. "
+        "If the source is --complete-iri, it is completed in place. "
         "Flags override the config file's values."
     )
     add_config_args(parser, required=False, config_help="Supplies every setting below.")
     parser.add_argument(
         "--source",
         default=None,
-        help="Base graph: a graph URI or a .nt/.tsv file, loaded directly into "
-        "--complete-uri (defaults to the config's base graph, e.g. "
+        help="Base graph: a graph IRI or a .nt/.tsv file, loaded directly into "
+        "--complete-iri (defaults to the config's base graph, e.g. "
         "http://FrenchRoyalty.org/base).",
     )
-    parser.add_argument(
-        "--complete-uri",
-        default=None,
-        help="Graph URI the completed graph is written to (defaults to the config's "
-        "base graph). If it is the source graph, the source is completed in "
+    add_iri_arg(
+        parser,
+        "complete",
+        "Graph IRI the completed graph is written to (defaults to the config's "
+        "graph.base_graph). If it is the source graph, the source is completed in "
         "place; otherwise its contents are replaced by the source.",
     )
     parser.add_argument(
@@ -114,15 +119,10 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Apply the rules with at least this PCA confidence instead of the "
         "default, the rules with std confidence 1. The config's "
-        "rules.pca_threshold is not used. Refused when --complete-uri is the "
+        "rules.pca_threshold is not used. Refused when --complete-iri is the "
         "config's base graph, which is only completed with std confidence 1 rules.",
     )
-    parser.add_argument(
-        "--namespace",
-        default=None,
-        help="Default namespace for bare terms in the rules and .tsv files "
-        "(overrides the config's graph.namespace).",
-    )
+    add_namespace_arg(parser)
     parser.add_argument(
         "--database-url",
         default=None,
@@ -162,38 +162,34 @@ def main() -> None:
     if config is None:
         setup_logging(level=args.log_level or logging.INFO)
 
-    source: str | None = args.source or (config.graph.base_uri if config else None)
-    complete_uri: str | None = args.complete_uri or (
-        config.graph.base_uri if config else None
-    )
+    base_iri = config.graph.base_graph if config else None
+    source: str | None = args.source or base_iri
+    complete_iri: str | None = args.complete_iri or base_iri
     rules_file: Path | None = args.rules_file or (
         config.data.input_dir / config.rules.rules_file if config else None
     )
     term_mapping = load_term_mapping(args.config_file, args.namespace)
 
-    without_config = "is required without -f/--config-file"
+    no_graph = "is required without a config file that sets graph.base_graph"
     if source is None:
-        parser.error(f"--source {without_config}.")
-    if complete_uri is None:
-        parser.error(f"--complete-uri {without_config}.")
+        parser.error(f"--source {no_graph}.")
+    if complete_iri is None:
+        parser.error(f"--complete-iri {no_graph}.")
     if rules_file is None:
-        parser.error(f"--rules-file {without_config}.")
-    if term_mapping is None:
-        parser.error(f"--namespace {without_config}.")
+        parser.error("--rules-file is required without -f/--config-file.")
 
     if source.lower().endswith(TRIPLE_FILE_SUFFIXES) and not Path(source).is_file():
         parser.error(f"source file {source} does not exist.")
-    complete_uri = complete_uri.strip("<>")
-    base_uri = config.graph.base_uri if config is not None else None
-    if args.pca_conf is not None and complete_uri == base_uri:
+    complete_iri = complete_iri.strip("<>")
+    if args.pca_conf is not None and complete_iri == base_iri:
         parser.error(
-            f"the base graph <{complete_uri}> is only completed with std confidence "
-            "1 rules; drop --pca-conf, or pass --complete-uri to write a PCA "
+            f"the base graph <{complete_iri}> is only completed with std confidence "
+            "1 rules; drop --pca-conf, or pass --complete-iri to write a PCA "
             "completion to another graph."
         )
-    if source.strip("<>") == complete_uri:
+    if source.strip("<>") == complete_iri:
         # Same graph: complete_graph then skips the copy and only adds triples.
-        source = complete_uri
+        source = complete_iri
     if not rules_file.is_file():
         parser.error(f"rules file {rules_file} does not exist.")
 
@@ -223,7 +219,7 @@ def main() -> None:
         rules,
         term_mapping,
         source,
-        complete_uri,
+        complete_iri,
         auth.chunk_size,
     )
 

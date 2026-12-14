@@ -29,7 +29,25 @@ If you'd rather use Virtuoso instead, `docker compose --profile virtuoso up` bri
 
 `french_royalty.json` reads the benchmark copy of French Royalty, `exp_datasets/french/french.unified.tsv`, with its rules in `exp_datasets/french/french.csv`. Both are in the repository, so you can skip to step 4.
 
-The pipeline does not handle literals yet, so the project keeps only the cleaned graph of each dataset, and that file is always the dataset's triple file; the original graph, with literals, is kept outside the repository. To add a dataset, clean the original with `cli/clean.py`, which works on local files only (no graph database needed):
+To add a dataset, give the pipeline a file with full IRIs and literals: an `.nt` file, or a `.tsv` file with N-Triples terms (see [Terms](concepts.md#terms-iris-and-literals)). If the graph is already in the database, skip step 4, name it in the config's `graph.base_graph`, and write the file to mine rules from with `cli/graph.py download`:
+
+```bash
+python -m skgg.cli.graph download -f breca100 -o exp_datasets/breca_datasets/breca100
+python mine_rules/run_amie.py exp_datasets/breca_datasets/breca100.tsv
+```
+
+The rules then name relations by the same IRIs as the base graph. A config needs both graph names:
+
+```json
+"graph": {
+  "name": "BRECA100",
+  "triple_file": "breca100.tsv",
+  "base_graph": "http://breca100.org/base",
+  "synthetic_graph": "http://breca100.org/skgg/pca=1"
+}
+```
+
+The benchmark datasets are cleaned graphs without literals. `cli/clean.py` makes one from an original, on local files only:
 
 ```bash
 python -m skgg.cli.clean path/to/original.tsv -o path/to/dataset.tsv
@@ -47,9 +65,9 @@ The `upload` subcommand of `cli/graph.py` loads a triples file into the database
 python -m skgg.cli.graph upload -f french_royalty.json
 ```
 
-This uploads `exp_datasets/french/french.unified.tsv` (`graph.triple_file` in the config, resolved under `data.input_dir`) into the base graph, `http://FrenchRoyalty.org/base` (the config's `graph.namespace` plus `base`), the graph that metrics get extracted from in step 5. The subcommand only uploads; it runs no rule-based completion. `-f`/`--config-file` resolves a bare filename under `configurations/`, with or without the `.json` extension (same as step 5 below), `--triple-file` and `--graph-uri` override the input file and the target graph, and `--log-level` overrides the config's `logging.level` for the run.
+This uploads `exp_datasets/french/french.unified.tsv` (`graph.triple_file` in the config, resolved under `data.input_dir`) into the base graph, `http://FrenchRoyalty.org/base` (the config's `graph.base_graph`), the graph that metrics get extracted from in step 5. The subcommand only uploads; it runs no rule-based completion. `-f`/`--config-file` resolves a bare filename under `configurations/`, with or without the `.json` extension (same as step 5 below), `--triple-file` and `--graph-iri` override the input file and the target graph, and `--log-level` overrides the config's `logging.level` for the run.
 
-`graph.triple_file` accepts a `.tsv` file of bare `subject<TAB>predicate<TAB>object` terms — `french_royalty.json` uses this format; terms are resolved to full URIs via the term mapping before insertion (`core/triples.tsv_term_to_nt`, as in `cli/convert.py`). An `.nt` file works too.
+`graph.triple_file` accepts an `.nt` file or a `.tsv` file. The `.tsv` of `french_royalty.json` holds bare terms, so that config sets the deprecated `graph.namespace`, and each command logs a warning about it. Without it, a bare term is an error.
 
 ## 5. Run the experiment
 
@@ -66,15 +84,15 @@ from skgg.cli.main import run_synthetic_graph_experiment
 run_synthetic_graph_experiment(Path("configurations/french_royalty.json"))
 ```
 
-This computes `GraphMetrics` from the base graph, generates F0 into `http://FrenchRoyalty.org/skgg/std=1/edb`, then completes it into the deduced facts at `http://FrenchRoyalty.org/skgg/std=1`, the finished synthetic graph. The last segment names the run's rule filter: `std=1` keeps the rules with std confidence 1, and `--pca-conf 0.9` below writes `.../skgg/pca=0.9/edb` and `.../skgg/pca=0.9` instead, so runs at different thresholds keep separate graphs ([Graph layout](architecture.md#graph-layout) lists them all). Progress is logged to the console (level set by each config's `logging.level`) and a copy is written under `logs/` (gitignored).
+This computes `GraphMetrics` from the base graph, generates F0 into `<synthetic_graph>/edb`, then completes it into `graph.synthetic_graph`, the finished synthetic graph ([Graph layout](architecture.md#graph-layout) lists every graph). Progress is logged to the console (level set by each config's `logging.level`) and a copy is written under `logs/` (gitignored).
 
 The CLI also accepts:
-- `--skip-edb` — skip initial-fact generation and reuse whatever triples already sit in the initial facts graph of the run's rule filter (e.g. from a previous run). The run fails if that graph is empty.
+- `--skip-edb` — skip initial-fact generation and reuse whatever triples already sit in the initial facts graph below the run's synthetic graph (e.g. from a previous run). The run fails if that graph is empty.
 - `--log-level DEBUG` (or `INFO`/`WARNING`/...) — override the config's `logging.level` for this run only, without editing the JSON file.
-- `--pca-conf 0.9` — keep only the rules with PCA confidence >= 0.9 for this run, overriding the config's `rules.pca_threshold`. Without either, the rules with std confidence 1 are kept. Excluded rules are left out of every pipeline step. A kept rule with std confidence below 1 is a [partial rule](concepts.md#complete-and-partial-rules): initial-fact generation builds round(PCA confidence × support) of its groundings with their head, after the rules with std confidence 1, and completion doesn't apply it. The threshold also names the run's graphs (`.../skgg/pca=0.9`).
-- `--synthetic-uri http://FrenchRoyalty.org/skgg/test` — write the synthetic graph to this URI instead, F0 to `.../skgg/test/edb` and the filled graph to `.../skgg/test/filled`, so a test run doesn't overwrite the graphs of an earlier run at the same threshold. `--skip-edb` then reuses `.../skgg/test/edb`.
-- `--base-uri http://FrenchRoyalty.org/complete` — read the source graph from this URI instead of `http://FrenchRoyalty.org/base`. The metrics, the fill step and the summary read it; the run's own graphs keep their URIs.
-- `--namespace http://FrenchRoyalty.org/` — put the rules' bare terms under this namespace instead of the config's `graph.namespace`, for a `--base-uri` graph whose IRIs are under another namespace. The graph URIs are still derived from `graph.namespace`.
+- `--pca-conf 0.9` — keep only the rules with PCA confidence >= 0.9 for this run, overriding the config's `rules.pca_threshold`. Without either, the rules with std confidence 1 are kept. Excluded rules are left out of every pipeline step. A kept rule with std confidence below 1 is a [partial rule](concepts.md#complete-and-partial-rules): initial-fact generation builds round(PCA confidence × support) of its groundings with their head, after the rules with std confidence 1, and completion doesn't apply it. The threshold doesn't change the synthetic graph's name, so add `--synthetic-iri` to keep an earlier run's graph.
+- `--synthetic-iri http://FrenchRoyalty.org/skgg/test` — write the synthetic graph to this IRI instead, F0 to `.../skgg/test/edb` and the filled graph to `.../skgg/test/filled`, so a run doesn't replace the graphs of an earlier one. `--skip-edb` then reuses `.../skgg/test/edb`.
+- `--base-iri http://FrenchRoyalty.org/complete` — read the source graph from this IRI instead of `http://FrenchRoyalty.org/base`. The metrics, the fill step and the summary read it.
+- `--namespace http://FrenchRoyalty.org/` — deprecated: put the rules' bare terms under this namespace instead of the config's `graph.namespace`. Use files with full IRIs instead.
 - `--skip-reflexivity` — generate F0 as before the self-loop fix: no relation gets its source's self-loops placed first, and rule groundings and random triples may make self-loops by chance. By default each relation gets exactly the source's self-loops.
 
 ```bash
@@ -86,9 +104,9 @@ python -m skgg.cli.main -f french_royalty.json --skip-edb --log-level DEBUG
 | What | Where |
 |---|---|
 | Benchmark datasets: the splits, `<dataset>.unified.tsv` and its rules (`<dataset>.csv`) | `exp_datasets/<dataset>/`; `french_royalty.json` reads `exp_datasets/french/` |
-| Downloaded synthetic graphs (`<dataset>.skgg.<filter>.tsv`, `.filled.tsv`) | `data.input_dir` of the config by default, or the path given to `cli/graph.py download -o` |
+| Downloaded synthetic graphs (`<dataset>.skgg.<filter>.tsv`, `.filled.tsv`) | the path given to `cli/graph.py download -o` |
 | Experiment configs | `configurations/*.json` |
-| Named graphs (base/F0/synthetic/filled) | in the running Virtuoso/GraphDB instance, under URIs derived from the config's `graph.namespace` and the run's rule filter (see [Graph layout](architecture.md#graph-layout)). `cli/main.py` writes no graph to disk |
+| Named graphs (base/F0/synthetic/filled) | in the running Virtuoso/GraphDB instance, under the IRIs given in the config's `graph` section (see [Graph layout](architecture.md#graph-layout)). `cli/main.py` writes no graph to disk |
 | Run logs | `logs/` (gitignored) |
 
 ## Troubleshooting

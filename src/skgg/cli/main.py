@@ -14,7 +14,7 @@ from pathlib import Path
 
 from SPARQLWrapper import SPARQLWrapper
 
-from skgg.cli.common import add_config_args
+from skgg.cli.common import add_config_args, add_iri_arg, add_namespace_arg
 from skgg.core.config import RunConfig
 from skgg.core.cycles import get_relation_graph, remove_minimal_cyclic_rules
 from skgg.core.queries import (
@@ -67,7 +67,7 @@ def _log_phase(number: int, title: str) -> None:
 
 
 def _format_rule(rule: HornRule) -> str:
-    """Formats a rule as `body atom & body atom => head` with shortened URIs."""
+    """Formats a rule as `body atom & body atom => head` with shortened IRIs."""
 
     def atom(a: Atom) -> str:
         return f"{short_term(a.subject)} {short_term(a.predicate)} {short_term(a.obj)}"
@@ -101,9 +101,9 @@ class _ClosureProgress:
         self.source_profiles = copy.deepcopy(self.profiles)
         self.deducible_preds = get_deducible_preds(self.rules)
 
-    def log(self, stage: str, graph_uri: str) -> None:
+    def log(self, stage: str, graph_iri: str) -> None:
         """Logs the closure state after `stage`, measuring open predicates'
-        frequencies in `graph_uri`."""
+        frequencies in `graph_iri`."""
         closed_preds = {p for p, pr in self.profiles.items() if pr.closed}
         closed_rules = {r_id for r_id, rule in self.rules.items() if rule.closed}
         new_preds = sorted(short_term(p) for p in closed_preds - self.closed_preds)
@@ -125,8 +125,8 @@ class _ClosureProgress:
 
         open_preds = sorted(self.profiles.keys() - closed_preds, key=short_term)
         if open_preds:
-            # Profiles are keyed by the bracketed URI, frequencies by the bare one.
-            freqs = get_predicate_frequencies(self.client, graph_uri)
+            # Profiles are keyed by the bracketed IRI, frequencies by the bare one.
+            freqs = get_predicate_frequencies(self.client, graph_iri)
             deducible = [p for p in open_preds if p in self.deducible_preds]
             non_deducible = [p for p in open_preds if p not in self.deducible_preds]
             for kind, preds in (
@@ -151,8 +151,8 @@ def _fill_open_relations(
     client: SPARQLWrapper,
     rules: dict[str, HornRule],
     progress: _ClosureProgress,
-    source_uri: str,
-    graph_uri: str,
+    source_iri: str,
+    graph_iri: str,
     term_mapping: dict[str, str],
     chunk_size: int,
     skip_reflexivity: bool = False,
@@ -168,7 +168,7 @@ def _fill_open_relations(
         logger.info("No open relations to fill.")
         return
 
-    freqs = get_predicate_frequencies(client, graph_uri)
+    freqs = get_predicate_frequencies(client, graph_iri)
     impacted = get_impacted_rules(open_preds, rules)
     logger.info("Open relations (%d), current/target:", len(open_preds))
     for pred in sorted(open_preds, key=short_term):
@@ -182,26 +182,26 @@ def _fill_open_relations(
             ", ".join(body_of) or "none",
         )
 
-    supports = {r_id: get_support(client, r, graph_uri) for r_id, r in rules.items()}
+    supports = {r_id: get_support(client, r, graph_iri) for r_id, r in rules.items()}
     closed_before = {r_id for r_id, r in rules.items() if r.closed}
     fill_open_predicates(
         client=client,
         rules=rules,
         open_preds=open_preds,
         targets=progress.targets,
-        source_uri=source_uri,
-        graph_uri=graph_uri,
+        source_iri=source_iri,
+        graph_iri=graph_iri,
         term_mapping=term_mapping,
         chunk_size=chunk_size,
         skip_reflexivity=skip_reflexivity,
     )
 
-    freqs = get_predicate_frequencies(client, graph_uri)
+    freqs = get_predicate_frequencies(client, graph_iri)
     for pred in open_preds:
         if freqs.get(pred[1:-1], 0) >= progress.targets[pred]:
             profiles[pred].closed = True
     for r_id in sorted(rules, key=rule_sort_key):
-        rule, support = rules[r_id], get_support(client, rules[r_id], graph_uri)
+        rule, support = rules[r_id], get_support(client, rules[r_id], graph_iri)
         if r_id in closed_before:
             if support != supports[r_id]:
                 logger.warning(
@@ -258,7 +258,7 @@ def _format_summary_block(
         "",
     ]
 
-    # Profiles are keyed by the bracketed URI, frequencies by the bare one. A relation
+    # Profiles are keyed by the bracketed IRI, frequencies by the bare one. A relation
     # of the base graph without a profile was copied from it (--copy-relations).
     known_preds = sorted(p for p in og_freqs if f"<{p}>" in profiles)
     copied_preds = sorted(p for p in og_freqs if f"<{p}>" not in profiles)
@@ -279,7 +279,7 @@ def _format_summary_block(
     for pred in known_preds:
         og, syn = og_freqs[pred], syn_freqs.get(pred, 0)
         kind = "DEDUCIBLE" if f"<{pred}>" in deducible_preds else "NON-DEDUCIBLE"
-        # Profiles are keyed by the bracketed URI, frequencies by the bare one.
+        # Profiles are keyed by the bracketed IRI, frequencies by the bare one.
         status = "CLOSED" if profiles[f"<{pred}>"].closed else "OPEN"
         lines.append(
             f"  {short_term(pred).ljust(name_width)}  "
@@ -366,14 +366,14 @@ def _format_summary_block(
 
 
 def _get_confidences(
-    client: SPARQLWrapper, rule: HornRule, graph_uri: str, support: int
+    client: SPARQLWrapper, rule: HornRule, graph_iri: str, support: int
 ) -> tuple[float | None, float | None]:
     """Returns the rule's std and PCA confidence in the graph, given its
     `support` there, as AMIE defines them: the support divided by the body size
     and by the PCA body size. A confidence is None if its denominator is 0, or
     for PCA if the rule has no functional variable."""
-    body_size = get_body_size(client, rule, graph_uri)
-    pca_body_size = get_pca_body_size(client, rule, graph_uri)
+    body_size = get_body_size(client, rule, graph_iri)
+    pca_body_size = get_pca_body_size(client, rule, graph_iri)
     return (
         support / body_size if body_size else None,
         support / pca_body_size if pca_body_size else None,
@@ -382,8 +382,8 @@ def _get_confidences(
 
 def log_summary(
     client: SPARQLWrapper,
-    original_uri: str,
-    synthetic_uri: str,
+    original_iri: str,
+    synthetic_iri: str,
     rules: dict[str, HornRule],
     profiles: dict[str, PredicateProfile],
     removed_rules: dict[str, HornRule],
@@ -398,30 +398,30 @@ def log_summary(
     Replaces the previous summarize_progress()/summary() pair, which queried
     overlapping data twice and logged two separate, overlapping reports.
     """
-    og_triple_count = get_triple_count(client, original_uri)
-    syn_triple_count = get_triple_count(client, synthetic_uri)
-    og_freqs = get_predicate_frequencies(client, original_uri)
-    syn_freqs = get_predicate_frequencies(client, synthetic_uri)
+    og_triple_count = get_triple_count(client, original_iri)
+    syn_triple_count = get_triple_count(client, synthetic_iri)
+    og_freqs = get_predicate_frequencies(client, original_iri)
+    syn_freqs = get_predicate_frequencies(client, synthetic_iri)
     all_rules = rules | removed_rules
     og_supports = {
-        rid: get_support(client, rule, original_uri) for rid, rule in all_rules.items()
+        rid: get_support(client, rule, original_iri) for rid, rule in all_rules.items()
     }
     syn_supports = {
-        rid: get_support(client, rule, synthetic_uri) for rid, rule in all_rules.items()
+        rid: get_support(client, rule, synthetic_iri) for rid, rule in all_rules.items()
     }
     og_confidences = {
-        rid: _get_confidences(client, rule, original_uri, og_supports[rid])
+        rid: _get_confidences(client, rule, original_iri, og_supports[rid])
         for rid, rule in all_rules.items()
     }
     syn_confidences = {
-        rid: _get_confidences(client, rule, synthetic_uri, syn_supports[rid])
+        rid: _get_confidences(client, rule, synthetic_iri, syn_supports[rid])
         for rid, rule in all_rules.items()
     }
 
     logger.info(
         "Experiment summary, <%s> -> <%s>:\n%s",
-        original_uri,
-        synthetic_uri,
+        original_iri,
+        synthetic_iri,
         _format_summary_block(
             og_triple_count,
             syn_triple_count,
@@ -444,8 +444,8 @@ def run_synthetic_graph_experiment(
     log_level: int | str | None = None,
     pca_threshold: float | None = None,
     fill: bool = False,
-    synthetic_uri: str | None = None,
-    base_uri: str | None = None,
+    synthetic_iri: str | None = None,
+    base_iri: str | None = None,
     namespace: str | None = None,
     skip_reflexivity: bool = False,
     copy_relations: list[str] | None = None,
@@ -461,7 +461,7 @@ def run_synthetic_graph_experiment(
     every head triple the complete rules derive, which can pass the frequency
     (`docs/family-growth.md`).
 
-    `copy_relations` names relations (bare terms such as `type`, or IRIs) that are
+    `copy_relations` names relations (IRIs, or bare terms with a namespace) that are
     not generated: their profiles are dropped after the metrics are read, so the
     F0, completion, the closure tracking and the summary never see them, and after
     completion every triple of theirs is copied unchanged from the base graph into
@@ -488,20 +488,17 @@ def run_synthetic_graph_experiment(
     frequency the complete rules derive is held back from the partial rules
     (`edb._reserve_derived_budget`).
 
-    The run's graphs are named after its rule filter (`rule_filter_label`, e.g.
-    `pca=0.9`), so runs at different thresholds keep separate graphs: F0 plus
-    what completion derives at `config.graph.synthetic_uri(...)`, and the initial facts
-    at `config.graph.initial_facts_uri(...)` below it. `synthetic_uri`, if given,
-    replaces the synthetic graph's URI, and the initial facts and filled graphs move
-    below it, so a test run leaves the graphs of earlier runs alone. If `fill` is
-    True, the synthetic graph is copied to `config.graph.filled_uri(...)` and the
-    relations still open are filled there (`_fill_open_relations`); the summary then
-    compares the filled graph with the source instead of the synthetic one. `base_uri`,
-    if given, replaces `config.graph.base_uri` as the source graph that the metrics,
-    the fill step and the summary read. `namespace`, if given, replaces
-    `config.graph.namespace` as the namespace of the rules' bare terms, e.g. for
-    a base graph whose IRIs aren't under the config's namespace; the graph URIs
-    are still derived from `config.graph.namespace`.
+    The source graph, which the metrics, the fill step and the summary read, is
+    `config.graph.base_graph`, or `base_iri` if given. The synthetic graph, F0 plus
+    what completion derives, is written to `config.graph.synthetic_graph`, or
+    `synthetic_iri` if given, replacing its contents. The initial facts go to
+    `GraphConfig.initial_facts_iri(...)` below it. The rule filter doesn't change these
+    names, so runs at different thresholds need different synthetic graphs to keep both.
+    If `fill` is True, the synthetic graph is copied to `GraphConfig.filled_iri(...)`
+    and the relations still open are filled there (`_fill_open_relations`); the summary
+    then compares the filled graph with the source instead of the synthetic one.
+    `namespace` (deprecated), if given, replaces `config.graph.namespace` as the
+    namespace of the rules' bare terms.
 
     If `skip_initial_facts` is True, initial-fact generation is skipped entirely and
     completion reuses whatever triples already sit at the initial facts graph of this
@@ -515,7 +512,8 @@ def run_synthetic_graph_experiment(
     own heads.
 
     Raises:
-        ValueError: If one of the run's graphs is the base graph, a rule
+        ValueError: If the base or synthetic graph is not given, one of the run's
+            graphs is the base graph, a rule
             predicate has no profile in the base graph, or a copied relation is
             not in the base graph or is used by a kept rule.
         RuntimeError: If `skip_initial_facts` is True and the initial facts graph
@@ -540,23 +538,29 @@ def run_synthetic_graph_experiment(
     if pca_threshold is None:
         pca_threshold = config.rules.pca_threshold
     rule_filter = rule_filter_label(pca_threshold)
-    if synthetic_uri is None:
-        synthetic_uri = config.graph.synthetic_uri(rule_filter)
-    initial_facts_uri = config.graph.initial_facts_uri(synthetic_uri)
-    filled_uri = config.graph.filled_uri(synthetic_uri)
-    if base_uri is None:
-        base_uri = config.graph.base_uri
-    if base_uri in (initial_facts_uri, synthetic_uri, filled_uri):
-        raise ValueError(f"The run's graphs can't include the base graph <{base_uri}>.")
+    base_iri = config.graph.require_base_graph(base_iri)
+    synthetic_iri = config.graph.require_synthetic_graph(synthetic_iri)
+    initial_facts_iri = config.graph.initial_facts_iri(synthetic_iri)
+    filled_iri = config.graph.filled_iri(synthetic_iri)
+    if base_iri in (initial_facts_iri, synthetic_iri, filled_iri):
+        raise ValueError(f"The run's graphs can't include the base graph <{base_iri}>.")
     logger.info(
         "Rule filter %s: initial facts at <%s>, synthetic graph at <%s>%s.",
         rule_filter,
-        initial_facts_uri,
-        synthetic_uri,
-        f", filled graph at <{filled_uri}>" if fill else "",
+        initial_facts_iri,
+        synthetic_iri,
+        f", filled graph at <{filled_iri}>" if fill else "",
     )
 
-    graph_metrics = GraphMetrics.from_uri(client, base_uri)
+    if existing := sum(get_predicate_frequencies(client, synthetic_iri).values()):
+        logger.warning(
+            "<%s> already holds %d triples, which this run replaces. Pass "
+            "--synthetic-iri to keep them.",
+            synthetic_iri,
+            existing,
+        )
+
+    graph_metrics = GraphMetrics.from_iri(client, base_iri)
 
     ## ------ Previous evaluation of rules ------
     if namespace is None:
@@ -574,15 +578,16 @@ def run_synthetic_graph_experiment(
     )
     if unprofiled:
         raise ValueError(
-            f"No profile in the base graph <{base_uri}> for the rule "
-            f"predicates {sorted(unprofiled)}: check that graph.namespace (or "
-            "--namespace) matches the base graph's IRIs, or upload the base graph "
-            "again."
+            f"No profile in the base graph <{base_iri}> for the rule "
+            f"predicates {sorted(unprofiled)}: check that the rules were mined from a "
+            "file with the same IRIs as the base graph (`cli/graph.py download` "
+            "writes one). For rules with bare terms, check the deprecated "
+            "graph.namespace or --namespace."
         )
     copied_preds = {format_term(r, term_mapping) for r in copy_relations or []}
     if missing := copied_preds - graph_metrics.profiles.keys():
         raise ValueError(
-            f"Relations to copy that the base graph <{base_uri}> lacks: "
+            f"Relations to copy that the base graph <{base_iri}> lacks: "
             f"{sorted(missing)}."
         )
     if used := copied_preds & set().union(
@@ -673,25 +678,25 @@ def run_synthetic_graph_experiment(
     start_time = time.time()
 
     if skip_initial_facts:
-        initial_fact_count = get_triple_count(client, initial_facts_uri)
+        initial_fact_count = get_triple_count(client, initial_facts_iri)
         if initial_fact_count == 0:
             raise RuntimeError(
-                f"No initial facts at <{initial_facts_uri}> to reuse: run once "
+                f"No initial facts at <{initial_facts_iri}> to reuse: run once "
                 f"without --skip-edb at rule filter {rule_filter}, with the same "
-                "--synthetic-uri if any."
+                "synthetic graph."
             )
         logger.info(
             "Skipping initial-fact generation, reusing existing initial facts at <%s> "
             "with %d triples",
-            initial_facts_uri,
+            initial_facts_iri,
             initial_fact_count,
         )
         for predicate in get_closed_preds(
-            client, initial_facts_uri, graph_metrics.profiles
+            client, initial_facts_iri, graph_metrics.profiles
         ):
             graph_metrics.profiles[predicate].closed = True
 
-        for rule_id in get_closed_rules(client, initial_facts_uri, rules):
+        for rule_id in get_closed_rules(client, initial_facts_iri, rules):
             rules[rule_id].closed = True
     else:
         write_used_rules(rules_file, rules.keys())
@@ -699,7 +704,7 @@ def run_synthetic_graph_experiment(
             client=client,
             term_mapping=term_mapping,
             rules=rules,
-            initial_facts_uri=initial_facts_uri,
+            initial_facts_iri=initial_facts_iri,
             chunk_size=chunk_size,
             profiles=graph_metrics.profiles,
             skip_reflexivity=skip_reflexivity,
@@ -710,16 +715,16 @@ def run_synthetic_graph_experiment(
         logger.info(
             "F0 generated in %.1fs at <%s> with %d triples.",
             initial_facts_time,
-            initial_facts_uri,
-            get_triple_count(client, initial_facts_uri),
+            initial_facts_iri,
+            get_triple_count(client, initial_facts_iri),
         )
         # F0 holds the partial rules' heads, so their support is final there
         # unless completion adds to it.
-        for rule_id in get_closed_rules(client, initial_facts_uri, partial_rules):
+        for rule_id in get_closed_rules(client, initial_facts_iri, partial_rules):
             rules[rule_id].closed = True
 
     _log_phase(3, "Completing graph")
-    progress.log("F0", initial_facts_uri)
+    progress.log("F0", initial_facts_iri)
     logger.info(
         "Applying the %d complete rules (%d open): %s",
         len(complete_rules),
@@ -734,8 +739,8 @@ def run_synthetic_graph_experiment(
         client=client,
         rules=complete_rules,
         term_mapping=term_mapping,
-        source=initial_facts_uri,
-        target_uri=synthetic_uri,
+        source=initial_facts_iri,
+        target_iri=synthetic_iri,
         chunk_size=chunk_size,
         profiles=graph_metrics.profiles,
         label="initial",
@@ -746,7 +751,7 @@ def run_synthetic_graph_experiment(
         client=client,
         rules=complete_rules,
         profiles=graph_metrics.profiles,
-        graph_uri=synthetic_uri,
+        graph_iri=synthetic_iri,
         term_mapping=term_mapping,
         chunk_size=chunk_size,
     ):
@@ -755,8 +760,8 @@ def run_synthetic_graph_experiment(
             client=client,
             rules=complete_rules,
             term_mapping=term_mapping,
-            source=synthetic_uri,
-            target_uri=synthetic_uri,
+            source=synthetic_iri,
+            target_iri=synthetic_iri,
             chunk_size=chunk_size,
             profiles=graph_metrics.profiles,
             label="symmetric",
@@ -764,12 +769,12 @@ def run_synthetic_graph_experiment(
             degree_targets=degree_targets,
         )
     # Derived heads can complete groundings of partial rules too.
-    for rule_id in get_closed_rules(client, synthetic_uri, partial_rules):
+    for rule_id in get_closed_rules(client, synthetic_iri, partial_rules):
         rules[rule_id].closed = True
-    progress.log("initial", synthetic_uri)
+    progress.log("initial", synthetic_iri)
     if copied_preds:
         for predicate, count in copy_predicates(
-            client, base_uri, synthetic_uri, copied_preds
+            client, base_iri, synthetic_iri, copied_preds
         ).items():
             logger.info(
                 "[Copied] %s: %d triples from the base graph.",
@@ -778,15 +783,15 @@ def run_synthetic_graph_experiment(
             )
 
     _log_phase(4, "Filling open relations")
-    final_uri = synthetic_uri
+    final_iri = synthetic_iri
     if fill:
-        final_uri = filled_uri
-        copy_graph(client, synthetic_uri, final_uri)
+        final_iri = filled_iri
+        copy_graph(client, synthetic_iri, final_iri)
         logger.info(
             "Copied <%s> to <%s> (%d triples) to fill it.",
-            synthetic_uri,
-            final_uri,
-            get_triple_count(client, final_uri),
+            synthetic_iri,
+            final_iri,
+            get_triple_count(client, final_iri),
         )
         # Fill keeps every body grounding with its head, which partial rules break
         # on purpose, so it only checks the complete rules.
@@ -794,24 +799,24 @@ def run_synthetic_graph_experiment(
             client,
             complete_rules,
             progress,
-            base_uri,
-            final_uri,
+            base_iri,
+            final_iri,
             term_mapping,
             chunk_size,
             skip_reflexivity,
         )
-        progress.log("fill", final_uri)
+        progress.log("fill", final_iri)
     else:
         logger.info(
             "Skipping the fill step (pass --fill to run it); synthetic graph at <%s>.",
-            synthetic_uri,
+            synthetic_iri,
         )
 
     _log_phase(5, "Summary")
     log_summary(
         client,
-        base_uri,
-        final_uri,
+        base_iri,
+        final_iri,
         rules,
         graph_metrics.profiles,
         removed_rules,
@@ -829,14 +834,14 @@ def _parse_args() -> argparse.Namespace:
         "--skip-edb",
         action="store_true",
         help="Skip initial-fact generation and reuse the initial facts graph of this "
-        "run, e.g. "
-        "http://FrenchRoyalty.org/skgg/pca=0.9/edb.",
+        "run, "
+        "<synthetic graph>/edb.",
     )
     parser.add_argument(
         "--fill",
         action="store_true",
         help="Fill the relations still open after completion, in a copy of the "
-        "synthetic graph, e.g. http://FrenchRoyalty.org/skgg/pca=0.9/filled.",
+        "synthetic graph, <synthetic graph>/filled.",
     )
     parser.add_argument(
         "--pca-conf",
@@ -847,30 +852,22 @@ def _parse_args() -> argparse.Namespace:
         "complete rules (PCA confidence 1) are kept. A kept rule with PCA "
         "confidence below 1 is partial: initial-fact generation builds round(PCA "
         "confidence x support) of its groundings with their head, and completion "
-        "doesn't apply it. The rule filter names the run's graphs, e.g. "
-        "http://FrenchRoyalty.org/skgg/pca=0.9, or .../skgg/pca=1 without it.",
+        "doesn't apply it. The synthetic graph's name doesn't change with it: pass "
+        "--synthetic-iri to keep the runs of several thresholds.",
     )
-    parser.add_argument(
-        "--synthetic-uri",
-        default=None,
-        help="Write the synthetic graph to this URI instead of the one named after "
-        "the rule filter, with the initial facts at <uri>/edb and the filled graph at "
-        "<uri>/filled, e.g. http://FrenchRoyalty.org/skgg/test. --skip-edb then "
-        "reuses <uri>/edb.",
+    add_iri_arg(
+        parser,
+        "synthetic",
+        "Write the synthetic graph to this IRI instead of the config's "
+        "graph.synthetic_graph, with the initial facts at <iri>/edb and the filled "
+        "graph at <iri>/filled. --skip-edb then reuses <iri>/edb.",
     )
-    parser.add_argument(
-        "--base-uri",
-        default=None,
-        help="Read the source graph from this URI instead of the config's base "
-        "graph, e.g. http://FrenchRoyalty.org/complete. Default <root>/base.",
+    add_iri_arg(
+        parser,
+        "base",
+        "Read the source graph from this IRI instead of the config's graph.base_graph.",
     )
-    parser.add_argument(
-        "--namespace",
-        default=None,
-        help="Default namespace for bare terms in the rules (overrides the config's "
-        "graph.namespace), e.g. http://FrenchRoyalty.org/ for a --base-uri graph "
-        "whose IRIs are under it. The graph URIs still come from graph.namespace.",
-    )
+    add_namespace_arg(parser)
     parser.add_argument(
         "--skip-reflexivity",
         action="store_true",
@@ -885,9 +882,10 @@ def _parse_args() -> argparse.Namespace:
         default=None,
         metavar="RELATION",
         help="Relations that are not generated but copied unchanged from the base "
-        "graph into the synthetic graph after completion, e.g. type: each entity "
-        "keeps the source's class. They have no frequency target, and no kept rule "
-        "may use them.",
+        "graph into the synthetic graph after completion, e.g. "
+        "http://www.w3.org/1999/02/22-rdf-syntax-ns#type (or type, with a namespace): "
+        "each entity keeps the source's class. They have no frequency target, and no "
+        "kept rule may use them.",
     )
     parser.add_argument(
         "--cap-completion",
@@ -907,8 +905,8 @@ if __name__ == "__main__":
         log_level=args.log_level,
         pca_threshold=args.pca_conf,
         fill=args.fill,
-        synthetic_uri=args.synthetic_uri,
-        base_uri=args.base_uri,
+        synthetic_iri=args.synthetic_iri,
+        base_iri=args.base_iri,
         namespace=args.namespace,
         skip_reflexivity=args.skip_reflexivity,
         copy_relations=args.copy_relations,

@@ -77,7 +77,7 @@ ROWS_PER_GROUNDING = 20
 # ---------------------------------------------------------------------------
 def place_self_loops(
     client: SPARQLWrapper,
-    initial_facts_uri: str,
+    initial_facts_iri: str,
     profiles: dict[str, PredicateProfile],
     term_mapping: dict[str, str],
     chunk_size: int,
@@ -98,7 +98,7 @@ def place_self_loops(
 
     Args:
         client: Wrapper for SPARQL queries.
-        initial_facts_uri: The URI where the triples of F0 will be inserted.
+        initial_facts_iri: The IRI where the triples of F0 will be inserted.
         profiles: The directed non-deducible relations; mutated.
         term_mapping: Mapping of terms to their string representations.
         chunk_size: Maximum number of triples to insert per SPARQL query.
@@ -143,7 +143,7 @@ def place_self_loops(
 
     count = buffer.add(loops())
     buffer.flush_if_full(
-        client=client, graph_uri=initial_facts_uri, chunk_size=chunk_size
+        client=client, graph_iri=initial_facts_iri, chunk_size=chunk_size
     )
 
     if placed:
@@ -171,7 +171,7 @@ def place_self_loops(
 # ---------------------------------------------------------------------------
 def check_direct_matches(
     client: SPARQLWrapper,
-    initial_facts_uri: str,
+    initial_facts_iri: str,
     profiles: dict[str, PredicateProfile],
     term_mapping: dict[str, str],
     chunk_size: int,
@@ -228,7 +228,7 @@ def check_direct_matches(
 
     count = buffer.add(direct_triples())
     buffer.flush_if_full(
-        client=client, graph_uri=initial_facts_uri, chunk_size=chunk_size
+        client=client, graph_iri=initial_facts_iri, chunk_size=chunk_size
     )
     return count
 
@@ -240,7 +240,7 @@ def produced_groundings(
     client: SPARQLWrapper,
     rule: HornRule,
     deducible_preds: set[str],
-    initial_facts_uri: str,
+    initial_facts_iri: str,
 ) -> int:
     """Returns how much of the rule's `grounding_target` F0 already yields.
 
@@ -252,9 +252,9 @@ def produced_groundings(
             client,
             rule,
             rule.get_non_deducible_body(deducible_preds),
-            initial_facts_uri,
+            initial_facts_iri,
         )
-    return get_support(client, rule, initial_facts_uri)
+    return get_support(client, rule, initial_facts_iri)
 
 
 def _vars(atoms: Collection[Atom]) -> set[str]:
@@ -276,7 +276,7 @@ def _join_rows(
     client: SPARQLWrapper,
     rule: HornRule,
     atoms: list[Atom],
-    initial_facts_uri: str,
+    initial_facts_iri: str,
     limit: int,
 ) -> list[dict[str, str]] | None:
     """Returns the bindings already in F0 of the body atoms of a partial rule that
@@ -291,7 +291,7 @@ def _join_rows(
         client,
         spent,
         _vars(spent) & (_vars(atoms) | rule.get_head_variables()),
-        initial_facts_uri,
+        initial_facts_iri,
         limit,
     )
 
@@ -302,7 +302,7 @@ def check_triples_from_rule(
     profiles: dict[str, PredicateProfile],
     client: SPARQLWrapper,
     term_mapping: dict[str, str],
-    initial_facts_uri: str,
+    initial_facts_iri: str,
     chunk_size: int,
     undirected_preds: Collection[str] = (),
     skip_reflexivity: bool = False,
@@ -326,7 +326,7 @@ def check_triples_from_rule(
         profiles: Global predicate profiles tracking domains and ranges.
         client: Wrapper for SPARQL queries.
         term_mapping: Mapping of terms to their string representations.
-        initial_facts_uri: The URI of the initial facts.
+        initial_facts_iri: The IRI of the initial facts.
         chunk_size: Maximum number of triples to insert per SPARQL query.
         undirected_preds: Predicates whose triples are inserted in both directions.
         skip_reflexivity: Use the grounding logic before the self-loop fix (see
@@ -368,7 +368,7 @@ def check_triples_from_rule(
     # rule) may already yield some of the groundings this rule needs.
     elif (
         missing_heads := rule.grounding_target
-        - produced_groundings(client, rule, deducible_preds, initial_facts_uri)
+        - produced_groundings(client, rule, deducible_preds, initial_facts_iri)
     ) > 0:
         fixed = None
         if not rule.is_complete:
@@ -376,7 +376,7 @@ def check_triples_from_rule(
                 client,
                 rule,
                 atoms,
-                initial_facts_uri,
+                initial_facts_iri,
                 ROWS_PER_GROUNDING * missing_heads,
             )
         if fixed is not None and not fixed:
@@ -389,7 +389,7 @@ def check_triples_from_rule(
             logger.debug("Generating predicates from rule %s: %s", rule.rule_id, atoms)
             triples = sample_groundings(
                 client=client,
-                target_uri=initial_facts_uri,
+                target_iri=initial_facts_iri,
                 atoms=atoms,
                 head_vars=rule.get_head_variables(),
                 profiles=profiles,
@@ -404,7 +404,7 @@ def check_triples_from_rule(
             )
             inserted += insert_triples_sparql(
                 client=client,
-                graph_uri=initial_facts_uri,
+                graph_iri=initial_facts_iri,
                 triple_stream=iter(triples),
                 chunk_size=chunk_size,
             )
@@ -437,7 +437,7 @@ def _weighted_sample(
 
 def insert_random_triples(
     client: SPARQLWrapper,
-    initial_facts_uri: str,
+    initial_facts_iri: str,
     profile: PredicateProfile,
     predicate: str,
     term_mapping: dict[str, str],
@@ -464,7 +464,7 @@ def insert_random_triples(
 
     Args:
         client: Wrapper for SPARQL queries.
-        initial_facts_uri: The URI where the triples of F0 will be inserted.
+        initial_facts_iri: The IRI where the triples of F0 will be inserted.
         profile: The predicate profile tracking available domains and ranges.
         predicate: The predicate string for the triples.
         term_mapping: Mapping of terms to their string representations.
@@ -583,7 +583,7 @@ def insert_random_triples(
 
     count = buffer.add(random_matches())
     buffer.flush_if_full(
-        client=client, graph_uri=initial_facts_uri, chunk_size=chunk_size
+        client=client, graph_iri=initial_facts_iri, chunk_size=chunk_size
     )
     return count
 
@@ -675,7 +675,7 @@ def _sample_undirected(
     profile: PredicateProfile,
     degrees: dict[str, int],
     reflexive: int,
-    graph_uri: str,
+    graph_iri: str,
     term_mapping: dict[str, str],
     chunk_size: int,
 ) -> int:
@@ -686,11 +686,11 @@ def _sample_undirected(
     Returns:
         The number of triples inserted.
     """
-    frequency = get_frequency(client, predicate, graph_uri)
+    frequency = get_frequency(client, predicate, graph_iri)
     existing = {
         _edge_key(row["?s"], row["?o"])
         for row in get_atom_bindings(
-            client, [Atom("?s", predicate, "?o")], ["?s", "?o"], graph_uri, frequency
+            client, [Atom("?s", predicate, "?o")], ["?s", "?o"], graph_iri, frequency
         )
     }
     loops, edges = _undirected_edges(degrees, reflexive, existing)
@@ -705,7 +705,7 @@ def _sample_undirected(
 
     inserted = insert_triples_sparql(
         client=client,
-        graph_uri=graph_uri,
+        graph_iri=graph_iri,
         triple_stream=triples(),
         chunk_size=chunk_size,
     )
@@ -733,7 +733,7 @@ def generate_undirected_relations(
     client: SPARQLWrapper,
     predicates: Collection[str],
     profiles: dict[str, PredicateProfile],
-    initial_facts_uri: str,
+    initial_facts_iri: str,
     term_mapping: dict[str, str],
     chunk_size: int,
 ) -> None:
@@ -749,7 +749,7 @@ def generate_undirected_relations(
             profile,
             profile.domain,
             profile.reflexivity,
-            initial_facts_uri,
+            initial_facts_iri,
             term_mapping,
             chunk_size,
         )
@@ -761,12 +761,12 @@ def sample_derived_undirected_relations(
     client: SPARQLWrapper,
     rules: dict[str, HornRule],
     profiles: dict[str, PredicateProfile],
-    graph_uri: str,
+    graph_iri: str,
     term_mapping: dict[str, str],
     chunk_size: int,
 ) -> int:
     """Samples what completion left short of each open symmetric relation that
-    another rule also derives, in the completed graph `graph_uri`. An entity already
+    another rule also derives, in the completed graph `graph_iri`. An entity already
     at or past its source degree gets no new edge.
 
     The profiles of these relations are unspent: direct matches skip them and rule
@@ -780,20 +780,20 @@ def sample_derived_undirected_relations(
         profile = profiles[predicate]
         if profile.closed:
             continue
-        current = get_domain(client, graph_uri, predicate)
+        current = get_domain(client, graph_iri, predicate)
         degrees = {
             entity: count - current.get(entity, 0)
             for entity, count in profile.domain.items()
             if count > current.get(entity, 0)
         }
-        reflexive = profile.reflexivity - get_reflexivity(client, graph_uri, predicate)
+        reflexive = profile.reflexivity - get_reflexivity(client, graph_iri, predicate)
         inserted += _sample_undirected(
             client,
             predicate,
             profile,
             degrees,
             max(reflexive, 0),
-            graph_uri,
+            graph_iri,
             term_mapping,
             chunk_size,
         )
@@ -828,7 +828,7 @@ def generate_non_deducible_predicates(
     client: SPARQLWrapper,
     rules: dict[str, HornRule],
     term_mapping: dict[str, str],
-    initial_facts_uri: str,
+    initial_facts_iri: str,
     chunk_size: int,
     profiles: dict[str, PredicateProfile],
     skip_reflexivity: bool = False,
@@ -844,7 +844,7 @@ def generate_non_deducible_predicates(
         client: Wrapper for SPARQL queries.
         rules: Mapping of rule IDs to HornRule objects.
         term_mapping: Mapping of terms to their string representations.
-        initial_facts_uri: The URI where the initial facts (F0) will be generated.
+        initial_facts_iri: The IRI where the initial facts (F0) will be generated.
         chunk_size: Maximum number of triples to insert per SPARQL query.
         profiles: The metrics for each predicate in the original graph.
         skip_reflexivity: Generate as before the self-loop fix (see above).
@@ -853,14 +853,14 @@ def generate_non_deducible_predicates(
     initialize_graph(
         client=client,
         source=None,
-        new_graph_uri=initial_facts_uri,
+        new_graph_iri=initial_facts_iri,
         chunk_size=chunk_size,
     )
 
     # Buffers triples decided by direct-match/random assignment (no DB read
     # needed to produce them), so they're inserted in fewer, larger batches
     # instead of one round trip per call. Flushed before any step that needs
-    # to read `initial_facts_uri`, and unconditionally before this function returns.
+    # to read `initial_facts_iri`, and unconditionally before this function returns.
     buffer = TripleBuffer()
 
     # Target frequency per predicate, copied before the steps below spend
@@ -883,7 +883,7 @@ def generate_non_deducible_predicates(
     else:
         place_self_loops(
             client=client,
-            initial_facts_uri=initial_facts_uri,
+            initial_facts_iri=initial_facts_iri,
             profiles={
                 p: pr for p, pr in directed_profiles.items() if p not in deducible_preds
             },
@@ -949,7 +949,7 @@ def generate_non_deducible_predicates(
         # Step 1: Check direct matches
         if direct_count := check_direct_matches(
             client=client,
-            initial_facts_uri=initial_facts_uri,
+            initial_facts_iri=initial_facts_iri,
             profiles=directed_profiles,
             term_mapping=term_mapping,
             chunk_size=chunk_size,
@@ -964,10 +964,10 @@ def generate_non_deducible_predicates(
 
         # Step 2: Check rule bodies
         if not progress and (len(checked_rules) < len(rules)):
-            # check_triples_from_rule queries initial_facts_uri, so it needs every
+            # check_triples_from_rule queries initial_facts_iri, so it needs every
             # triple to already be visible in the DB, not just buffered.
             buffer.flush(
-                client=client, graph_uri=initial_facts_uri, chunk_size=chunk_size
+                client=client, graph_iri=initial_facts_iri, chunk_size=chunk_size
             )
 
             for r_id, r in rules.items():
@@ -981,7 +981,7 @@ def generate_non_deducible_predicates(
                     reserved = _reserve_derived_budget(rules, profiles)
 
                 produced = produced_groundings(
-                    client, r, deducible_preds, initial_facts_uri
+                    client, r, deducible_preds, initial_facts_iri
                 )
                 if produced >= r.grounding_target:
                     checked_rules.add(r_id)
@@ -1002,7 +1002,7 @@ def generate_non_deducible_predicates(
                     profiles=profiles,
                     client=client,
                     term_mapping=term_mapping,
-                    initial_facts_uri=initial_facts_uri,
+                    initial_facts_iri=initial_facts_iri,
                     chunk_size=chunk_size,
                     undirected_preds=undirected_preds,
                     skip_reflexivity=skip_reflexivity,
@@ -1031,13 +1031,13 @@ def generate_non_deducible_predicates(
                 not profiles[p].closed for p in undirected_preds
             ):
                 buffer.flush(
-                    client=client, graph_uri=initial_facts_uri, chunk_size=chunk_size
+                    client=client, graph_iri=initial_facts_iri, chunk_size=chunk_size
                 )
                 generate_undirected_relations(
                     client=client,
                     predicates=undirected_preds,
                     profiles=profiles,
-                    initial_facts_uri=initial_facts_uri,
+                    initial_facts_iri=initial_facts_iri,
                     term_mapping=term_mapping,
                     chunk_size=chunk_size,
                 )
@@ -1055,7 +1055,7 @@ def generate_non_deducible_predicates(
 
             ran_count = insert_random_triples(
                 client=client,
-                initial_facts_uri=initial_facts_uri,
+                initial_facts_iri=initial_facts_iri,
                 profile=profile,
                 predicate=predicate,
                 term_mapping=term_mapping,
@@ -1073,7 +1073,7 @@ def generate_non_deducible_predicates(
 
     # Guarantee every buffered triple lands before this graph is considered
     # complete by callers (e.g. get_triple_count, complete_graph).
-    buffer.flush(client=client, graph_uri=initial_facts_uri, chunk_size=chunk_size)
+    buffer.flush(client=client, graph_iri=initial_facts_iri, chunk_size=chunk_size)
     if any(not r.is_complete for r in rules.values()):
         logger.info(
             "[Partial] Head triples placed by the groundings of partial rules: %d.",

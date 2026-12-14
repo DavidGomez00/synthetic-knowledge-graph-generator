@@ -48,62 +48,64 @@ Without `-o`, the output goes next to the input as `<stem>.no-literals.tsv`. The
 `skgg.cli.convert` converts a triples file from `.nt` to `.tsv` or from `.tsv` to `.nt`, depending on the input's suffix. Without `-o`, the output goes next to the input with the other suffix. It removes only duplicate triples and lines that are not a triple, and logs a warning for each skipped line.
 
 ```bash
-python -m skgg.cli.convert path/to/graph.tsv --namespace http://example.org/  # -> path/to/graph.nt
-python -m skgg.cli.convert path/to/graph.tsv -f french_royalty.json           # namespaces from the config's graph section
-python -m skgg.cli.convert path/to/graph.nt -o path/to/out.tsv                # every IRI cut to its last segment
+python -m skgg.cli.convert path/to/graph.nt                                   # -> path/to/graph.tsv
+python -m skgg.cli.convert path/to/graph.tsv -o path/to/out.nt
+python -m skgg.cli.convert path/to/graph.nt --shorten                         # every IRI cut to its last segment
+python -m skgg.cli.convert path/to/graph.tsv --namespace http://example.org/  # deprecated: a .tsv of bare terms
 ```
 
-A `.tsv` input needs a term mapping, from `--namespace` or from a config passed with `-f`. Each row must hold three tab-separated values, which become N-Triples terms as follows:
+A `.tsv` row holds three tab-separated terms, written as in N-Triples, so an entity and a string that read the same stay different:
 
-- `type` in the predicate column becomes `rdf:type`.
-- A value starting with `http://` or `https://` is kept as a full IRI, and one starting with `_:` as a blank node.
-- Any other value is appended to its namespace. Spaces, `%`, `/`, `#` and the other characters N-Triples forbids in IRIs are percent-encoded.
+```
+<http://example.org/entity/IIB>	<http://example.org/vocab/label>	"IIB"
+<http://example.org/entity/P1>	<http://example.org/vocab/diagnosisDate>	"2013-05-07"^^<http://www.w3.org/2001/XMLSchema#date>
+```
 
-For example, the row `Louis_XIV<TAB>spouse<TAB>Maria_Theresa_of_Spain` with `--namespace http://FrenchRoyalty.org/` becomes `<http://FrenchRoyalty.org/Louis_XIV> <http://FrenchRoyalty.org/spouse> <http://FrenchRoyalty.org/Maria_Theresa_of_Spain> .`. Objects always become IRIs, so a `.tsv` file cannot hold literals.
+The conversion is lossless in both directions. An IRI starting with `http://` or `https://` may also be written without brackets. A bare term (`child`) is an error.
 
-For an `.nt` input the term mapping is optional. With one, an IRI is shortened to a bare value only when that value maps back to the same IRI, and other IRIs are kept in full. Without one, every IRI is cut to its last segment, and the script fails if two IRIs share a last segment. Percent-encoded characters are decoded, and a literal becomes its text without quotes, language tag or datatype.
+Older files, including the benchmark datasets, hold bare terms. They need a namespace, from the deprecated `--namespace` or from a config passed with `-f`: `type` becomes `rdf:type`, and any other bare term is appended to the namespace, with spaces, `%`, `/`, `#` and the other characters N-Triples forbids in IRIs percent-encoded. With a namespace, an `.nt` input gives bare terms for the IRIs under it, other IRIs without brackets, and literals cut to their text.
 
 ### Upload the source graph
 
-`skgg.cli.graph upload` inserts a `.nt`/`.tsv` triple file into the graph database, in the base graph (the config's `graph.namespace` without its trailing `/`, plus `/base`, e.g. `http://FrenchRoyalty.org/base`), sending `db_config.chunk_size` triples per request. Terms in a `.tsv` file are resolved to full URIs through the config's `graph.namespace` and `graph.term_namespaces`, the same way `skgg.cli.convert` resolves them.
+`skgg.cli.graph upload` inserts a `.nt`/`.tsv` triple file into the graph database, in the config's `graph.base_graph` (e.g. `http://FrenchRoyalty.org/base`), sending `db_config.chunk_size` triples per request. Terms in a `.tsv` file are read as `skgg.cli.convert` reads them.
 
 ```bash
 python -m skgg.cli.graph upload -f french_royalty.json   # uploads graph.triple_file, exp_datasets/french/french.unified.tsv
-python -m skgg.cli.graph upload -f french_royalty.json --triple-file french.unified.skgg.std=1.tsv --graph-uri http://FrenchRoyalty.org/skgg/std=1   # a file under data.input_dir, e.g. one written by download
+python -m skgg.cli.graph upload -f french_royalty.json --triple-file french.unified.skgg.std=1.tsv --graph-iri http://FrenchRoyalty.org/skgg/std=1   # a file under data.input_dir, e.g. one written by download
 ```
 
-`graph.triple_file` is the dataset's cleaned graph, and `--triple-file` uploads another file instead. A bare filename resolves under `data.input_dir`, and a path containing `/` is used as given. `--graph-uri` uploads to a different named graph, e.g. to re-insert a downloaded synthetic graph into `http://FrenchRoyalty.org/skgg/pca=0.9`. `--namespace` puts the `.tsv` file's bare terms under another namespace than `graph.namespace`, and the default graph URI is still derived from `graph.namespace`. `--log-level` overrides the config's `logging.level` for the run.
+`graph.triple_file` is the dataset's cleaned graph, and `--triple-file` uploads another file instead. A bare filename resolves under `data.input_dir`, and a path containing `/` is used as given. `--graph-iri` uploads to a different named graph, e.g. to re-insert a downloaded synthetic graph into `http://FrenchRoyalty.org/skgg/pca=0.9`. `--log-level` overrides the config's `logging.level` for the run.
 
 ### Download a graph
 
-`skgg.cli.graph download` writes a named graph from the database to `<output>.nt` and `<output>.tsv`, using the connection in the config passed with `-f`. It downloads the base graph unless `--graph-uri` names another graph. `-o` sets the output path without suffix. It defaults to `data.input_dir` plus the stem of `graph.triple_file` and the graph URI's path under the namespace, with dots for slashes: with `french_royalty.json`, `http://FrenchRoyalty.org/skgg/pca=0.9/filled` goes to `exp_datasets/french/french.unified.skgg.pca=0.9.filled`.
+`skgg.cli.graph download` writes a named graph from the database to `<output>.nt` and `<output>.tsv`, using the connection in the config passed with `-f`. It downloads the base graph unless `--graph-iri` names another graph. `-o` (required) sets the output path without suffix.
 
 ```bash
-python -m skgg.cli.graph download -f french_royalty.json --graph-uri http://FrenchRoyalty.org/skgg/std=1   # -> exp_datasets/french/french.unified.skgg.std=1.{nt,tsv}
-python -m skgg.cli.graph download -f french_royalty.json --graph-uri http://FrenchRoyalty.org/skgg/std=1 -o exp_datasets/french/skgg/french.skgg.std=1   # into a skgg/ folder, created if missing
+python -m skgg.cli.graph download -f breca100 -o exp_datasets/breca_datasets/breca100   # base graph -> breca100.{nt,tsv}, with full IRIs and literals
+python -m skgg.cli.graph download -f french_royalty.json --graph-iri http://FrenchRoyalty.org/skgg/std=1 -o exp_datasets/french/skgg/french.skgg.std=1   # into a skgg/ folder, created if missing
 python -m skgg.cli.graph download -f french_royalty.json -o path/to/french_royalty                         # base graph -> path/to/french_royalty.{nt,tsv}
 ```
 
-On GraphDB the whole graph comes from one request to the repository's `/statements` endpoint, with inferred triples excluded. Virtuoso's Graph Store endpoint returns at most `ResultSetMaxRows` triples, so on Virtuoso the script sends sorted CONSTRUCT queries of `db_config.chunk_size` triples each. Either way, the script fails if it wrote a different number of triples than the graph holds. The `.tsv` is converted from the `.nt` as `skgg.cli.convert` does with the config's term mapping, so it can be uploaded again with the same config. An IRI outside the term mapping's namespaces stays in full in the `.tsv`, so for a graph whose IRIs are not under `graph.namespace`, pass their namespace with `--namespace`, and pass it again when uploading the `.tsv`.
+On GraphDB the whole graph comes from one request to the repository's `/statements` endpoint, with inferred triples excluded. Virtuoso's Graph Store endpoint returns at most `ResultSetMaxRows` triples, so on Virtuoso the script sends sorted CONSTRUCT queries of `db_config.chunk_size` triples each. Either way, the script fails if it wrote a different number of triples than the graph holds. The `.tsv` is converted from the `.nt` as `skgg.cli.convert` does, with full terms unless the config sets the deprecated `graph.namespace`. Mine the rules from this file, so that they name relations by the same IRIs as the base graph: `python mine_rules/run_amie.py exp_datasets/breca_datasets/breca100.tsv`.
 
 ### Complete a graph with its rules
 
-`skgg.cli.complete` applies a rule set to a real graph until a pass adds nothing, and writes the result to `--complete-uri` (default the base graph), replacing that graph's contents. If the source is `--complete-uri` itself, the graph is completed in place and only the derived triples are added. The source is a graph URI or a `.nt`/`.tsv` file, which is loaded directly into `--complete-uri`. Only the rules with std confidence 1 are applied, unless `--pca-conf X` is given, which applies the rules with PCA confidence >= X instead. The base graph is only completed with std confidence 1 rules, so `--pca-conf` is refused when `--complete-uri` is the config's base graph. A config passed with `-f` supplies the source (the base graph), rules file, namespace and database connection, and flags override any of them. Without `-f`, pass `--source`, `--complete-uri`, `--rules-file`, `--namespace` and the connection flags (`--database-url`, `--sparql-endpoint`, `--auth-type`, `--user`, `--password`).
+`skgg.cli.complete` applies a rule set to a real graph until a pass adds nothing, and writes the result to `--complete-iri` (default the base graph), replacing that graph's contents. If the source is `--complete-iri` itself, the graph is completed in place and only the derived triples are added. The source is a graph IRI or a `.nt`/`.tsv` file, which is loaded directly into `--complete-iri`. Only the rules with std confidence 1 are applied, unless `--pca-conf X` is given, which applies the rules with PCA confidence >= X instead. The base graph is only completed with std confidence 1 rules, so `--pca-conf` is refused when `--complete-iri` is the config's base graph. A config passed with `-f` supplies the source (the base graph), rules file and database connection, and flags override any of them. Without `-f`, pass `--source`, `--complete-iri`, `--rules-file` and the connection flags (`--database-url`, `--sparql-endpoint`, `--auth-type`, `--user`, `--password`).
 
 ```bash
 python -m skgg.cli.complete -f french_royalty.json                                                                                          # completes the base graph in place
-python -m skgg.cli.complete -f french_royalty.json --complete-uri http://FrenchRoyalty.org/complete                                          # base graph -> complete
-python -m skgg.cli.complete -f french_royalty.json --source exp_datasets/french/french.unified.tsv --complete-uri http://FrenchRoyalty.org/complete  # a file instead of the base graph
-python -m skgg.cli.complete --source http://FrenchRoyalty.org/base --complete-uri http://FrenchRoyalty.org/complete --rules-file exp_datasets/french/french.csv --pca-conf 0.9 --namespace http://FrenchRoyalty.org/ --database-url http://localhost:7200/ --sparql-endpoint repositories/FrenchRoyalty --auth-type BASIC --user admin --password rootpassword
+python -m skgg.cli.complete -f french_royalty.json --complete-iri http://FrenchRoyalty.org/complete                                          # base graph -> complete
+python -m skgg.cli.complete -f french_royalty.json --source exp_datasets/french/french.unified.tsv --complete-iri http://FrenchRoyalty.org/complete  # a file instead of the base graph
+python -m skgg.cli.complete --source http://FrenchRoyalty.org/base --complete-iri http://FrenchRoyalty.org/complete --rules-file exp_datasets/french/french.csv --pca-conf 0.9 --namespace http://FrenchRoyalty.org/ --database-url http://localhost:7200/ --sparql-endpoint repositories/FrenchRoyalty --auth-type BASIC --user admin --password rootpassword
 ```
 
 ### Validate a graph against SHACL shapes
 
-`skgg.cli.validate` checks a graph against the `sh:sparql` constraints of a SHACL shapes file and writes every triple that violates one to a `.violations.tsv` report, with the triple's line in the `.tsv` file, its terms, the shape and the shape's `sh:message`. It checks the config's base graph unless `--source` names another graph URI or a `.tsv` file. A `.tsv` file is loaded into a temporary named graph (`--graph-uri`, default `http://FrenchRoyalty.org/validation` for `http://FrenchRoyalty.org/`), which is cleared after the check unless `--keep-graph` is given. The base graph and the pipeline's graphs are refused as `--graph-uri`. The shapes file defaults to `data.input_dir / <stem of graph.triple_file>.shapes.ttl`, and its `ex:` prefix must equal the config's `graph.namespace`. `french_royalty.json` reads `exp_datasets/french/`, which has no shapes file, and the repository has none, so the examples below pass a shapes file of your own with `--shapes`. The source graph and file are not modified, and the pipeline does not use the shapes yet.
+`skgg.cli.validate` checks a graph against the `sh:sparql` constraints of a SHACL shapes file and writes every triple that violates one to a `.violations.tsv` report, with the triple's line in the `.tsv` file, its terms, the shape and the shape's `sh:message`. It checks the config's base graph unless `--source` names another graph IRI or a `.tsv` file. A `.tsv` file is loaded into a temporary named graph (`--graph-iri`, required), which is cleared after the check unless `--keep-graph` is given. The base graph and the pipeline's graphs are refused as `--graph-iri`. The report goes next to a `.tsv` source, and `-o` is required for a graph. The shapes file defaults to `data.input_dir / <stem of graph.triple_file>.shapes.ttl`, and its prefixes must match the graph's IRIs. `french_royalty.json` reads `exp_datasets/french/`, which has no shapes file, and the repository has none, so the examples below pass a shapes file of your own with `--shapes`. The source graph and file are not modified, and the pipeline does not use the shapes yet.
 
 ```bash
-python -m skgg.cli.validate -f french_royalty.json --shapes path/to/french.shapes.ttl                                                       # base graph -> exp_datasets/french/french.unified.base.violations.tsv
-python -m skgg.cli.validate -f french_royalty.json --shapes path/to/french.shapes.ttl --source exp_datasets/french/french.unified.skgg.std=1.tsv  # -> exp_datasets/french/french.unified.skgg.std=1.violations.tsv
+python -m skgg.cli.validate -f french_royalty.json --shapes path/to/french.shapes.ttl -o path/to/report.tsv   # base graph
+python -m skgg.cli.validate -f french_royalty.json --shapes path/to/french.shapes.ttl --graph-iri http://FrenchRoyalty.org/validation --source exp_datasets/french/french.unified.skgg.std=1.tsv  # -> exp_datasets/french/french.unified.skgg.std=1.violations.tsv
 ```
 
 ### Mine rules
@@ -140,9 +142,9 @@ run_synthetic_graph_experiment(Path("configurations/french_royalty.json"))
 
 This loads the config, computes graph metrics over SPARQL, parses the ontology and Horn rule set, generates F0, then grows the rule-derived facts until a fixed point, producing the synthetic graph.
 
-The run's graphs are named after its rule filter, so runs at different thresholds keep separate graphs. With no PCA threshold (the rules with std confidence 1) a run on `french_royalty.json` writes F0 to `http://FrenchRoyalty.org/skgg/std=1/edb` and the synthetic graph to `http://FrenchRoyalty.org/skgg/std=1`. With `--pca-conf 0.9` it writes `.../skgg/pca=0.9/edb` and `.../skgg/pca=0.9`, and `--fill` adds `.../skgg/pca=0.9/filled`. The base graph, `http://FrenchRoyalty.org/base`, is shared by every run. A rule that a PCA threshold keeps with std confidence below 1 is partial: initial-fact generation builds round(PCA confidence × support) of its groundings together with their head, after the rules with std confidence 1, and completion forward-chains only the rules with std confidence 1 (see [complete and partial rules](docs/concepts.md#complete-and-partial-rules)).
+The config names the graphs: `graph.base_graph` is read and `graph.synthetic_graph` is written, with F0 at `<synthetic_graph>/edb` and, with `--fill`, the filled graph at `<synthetic_graph>/filled`. `--base-iri` and `--synthetic-iri` replace them for one run. The rule filter doesn't change the names, so pass `--synthetic-iri http://FrenchRoyalty.org/skgg/pca=0.9` with `--pca-conf 0.9` to keep the graph of an earlier threshold; a run warns when it replaces a synthetic graph. A rule that a PCA threshold keeps with std confidence below 1 is partial: initial-fact generation builds round(PCA confidence × support) of its groundings together with their head, after the rules with std confidence 1, and completion forward-chains only the rules with std confidence 1 (see [complete and partial rules](docs/concepts.md#complete-and-partial-rules)).
 
-`-f`/`--config-file` resolves a bare filename under `configurations/`, with or without the `.json` extension (`-f french_royalty` works too, in every `cli/` script); `--skip-edb` reuses the initial facts graph of the run's rule filter instead of regenerating it; `--log-level` overrides the config's `logging.level` for that run; `--synthetic-uri URI` writes the synthetic graph to `URI` and F0 to `URI/edb` instead, leaving earlier runs' graphs alone; `--base-uri URI` reads the source graph from `URI` instead of the base graph; `--namespace NS` puts the rules' bare terms under `NS` instead of `graph.namespace`, without changing the graph URIs; `--skip-reflexivity` generates as before the self-loop fix, with self-loops left to chance instead of the source's count. For a full walkthrough, see [`docs/getting-started.md`](docs/getting-started.md).
+`-f`/`--config-file` resolves a bare filename under `configurations/`, with or without the `.json` extension (`-f french_royalty` works too, in every `cli/` script); `--skip-edb` reuses the initial facts graph of the run's synthetic graph instead of regenerating it; `--log-level` overrides the config's `logging.level` for that run; `--synthetic-iri IRI` writes the synthetic graph to `IRI` and F0 to `IRI/edb` instead, leaving earlier runs' graphs alone; `--base-iri IRI` reads the source graph from `IRI` instead of the base graph; `--namespace NS` (deprecated) puts the rules' bare terms under `NS`; `--skip-reflexivity` generates as before the self-loop fix, with self-loops left to chance instead of the source's count. For a full walkthrough, see [`docs/getting-started.md`](docs/getting-started.md).
 
 ### Generate every benchmark dataset
 

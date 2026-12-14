@@ -253,6 +253,12 @@ def _parse_body(body_str: str, term_mapping: dict[str, str]) -> frozenset[Atom]:
         logger.warning("Parsing empty body. Is this supposed to happen?")
         return frozenset()
 
+    if rest := [t for t in ATOM_PATTERN.sub(" ", body_str).split() if "!=" not in t]:
+        raise ValueError(
+            f"Body '{body_str}' is not a list of `?subject predicate object` atoms "
+            f"(left over: {' '.join(rest)}). Constants with spaces are not supported."
+        )
+
     return frozenset(
         Atom(
             format_term(m.group(1), term_mapping),
@@ -271,6 +277,11 @@ def _parse_head(head_str: str, term_mapping: dict[str, str]) -> Atom:
     parts = head_str.split()
     if len(parts) < 3:
         raise ValueError("Head string format is not valid: Too few components.")
+    if len(parts) > 3:
+        raise ValueError(
+            f"Head '{head_str}' has more than three terms. Constants with spaces are "
+            "not supported."
+        )
 
     return Atom(
         format_term(parts[0], term_mapping),
@@ -433,12 +444,12 @@ def rule_thresholds(pca_threshold: float | None) -> dict[str, float]:
 
 
 def rule_filter_label(pca_threshold: float | None) -> str:
-    """Labels the confidence filter of a run for its graph URIs (see
+    """Labels the confidence filter of a run for its graph IRIs (see
     `GraphConfig`): `pca=0.9` for a PCA threshold, or `pca=1` for the complete
     rules kept when there is none. Thresholds are written without trailing zeros,
     so 1 and 1.0 give the same label. Until 2026-11-19 the std setting labelled its
     runs `std=1` and `pca=<t>`, and the PCA setting `pca/pca=<t>`; graphs of those
-    runs keep their URIs."""
+    runs keep their IRIs."""
     threshold = COMPLETE_CONFIDENCE if pca_threshold is None else pca_threshold
     return f"pca={threshold:g}"
 

@@ -92,7 +92,7 @@ class _FillState:
     support, and the remaining budget of each open predicate."""
 
     client: SPARQLWrapper
-    graph_uri: str
+    graph_iri: str
     term_mapping: dict[str, str]
     chunk_size: int
     rules: dict[str, HornRule]
@@ -130,14 +130,14 @@ class _FillState:
                 continue
             new: set[HeadValues] = set()
             if rule.head.predicate == predicate:
-                query = build_head_impact_query(rule, subject, obj, self.graph_uri)
+                query = build_head_impact_query(rule, subject, obj, self.graph_iri)
                 if query is not None and has_solution(self.client, query):
                     new.add(_head_values(rule, subject, obj))
             for atom in sorted(rule.body):
                 if atom.predicate != predicate:
                     continue
                 query = build_body_impact_query(
-                    rule, atom, subject, obj, self.graph_uri
+                    rule, atom, subject, obj, self.graph_iri
                 )
                 if query is None:
                     continue
@@ -177,13 +177,13 @@ class _FillState:
                     short_term(obj),
                     reason,
                 )
-                delete_triples_sparql(self.client, self.graph_uri, inserted)
+                delete_triples_sparql(self.client, self.graph_iri, inserted)
                 for r_id, gain in gained.items():
                     self.supports[r_id] -= gain
                 return None
             insert_triples_sparql(
                 client=self.client,
-                graph_uri=self.graph_uri,
+                graph_iri=self.graph_iri,
                 triple_stream=[triple],
                 chunk_size=self.chunk_size,
             )
@@ -255,7 +255,7 @@ def _fill_rule(state: _FillState, r_id: str) -> None:
                 rule,
                 closed_atoms,
                 (_vars(closed_atoms) | head_vars) & joined,
-                state.graph_uri,
+                state.graph_iri,
                 limit,
             )
         elif closed_atoms:
@@ -263,7 +263,7 @@ def _fill_rule(state: _FillState, r_id: str) -> None:
                 state.client,
                 closed_atoms,
                 _vars(closed_atoms) & joined,
-                state.graph_uri,
+                state.graph_iri,
                 limit,
             )
         if fixed is not None and not fixed:
@@ -272,7 +272,7 @@ def _fill_rule(state: _FillState, r_id: str) -> None:
 
         groups = sample_grounding_groups(
             client=state.client,
-            target_uri=state.graph_uri,
+            target_iri=state.graph_iri,
             atoms=atoms,
             head_vars=head_vars,
             profiles=state.budgets,
@@ -320,14 +320,14 @@ def _fill_predicate(state: _FillState, predicate: str, target: int) -> None:
     nothing."""
     budget = state.budgets[predicate]
     domain, p_range = budget.domain, budget.range
-    current = get_frequency(state.client, predicate, state.graph_uri)
+    current = get_frequency(state.client, predicate, state.graph_iri)
     existing = {
         (row["?s"], row["?o"])
         for row in get_atom_bindings(
             state.client,
             [Atom("?s", predicate, "?o")],
             ["?s", "?o"],
-            state.graph_uri,
+            state.graph_iri,
             current + 1,
         )
     }
@@ -395,22 +395,22 @@ def fill_open_predicates(
     rules: dict[str, HornRule],
     open_preds: set[str],
     targets: dict[str, int],
-    source_uri: str,
-    graph_uri: str,
+    source_iri: str,
+    graph_iri: str,
     term_mapping: dict[str, str],
     chunk_size: int,
     skip_reflexivity: bool = False,
 ) -> dict[str, int]:
-    """Adds triples of each predicate in `open_preds` to `graph_uri` until it
+    """Adds triples of each predicate in `open_preds` to `graph_iri` until it
     reaches its target frequency in `targets`, keeping the support of every closed
-    rule in `rules` (`HornRule.closed`) and `graph_uri` closed under all of them.
+    rule in `rules` (`HornRule.closed`) and `graph_iri` closed under all of them.
 
     Open rules may gain support up to their target and are marked closed when they
     reach it. First, for each open rule (in rule ID order) with an open body
     predicate, groundings are built from the predicates' remaining budgets; then
     the budget left is spent at random (see the module docstring). Subjects and
     objects are weighted by how many more triples they need to match their counts
-    in `source_uri`. Assumes `graph_uri` is already closed under `rules` (see
+    in `source_iri`. Assumes `graph_iri` is already closed under `rules` (see
     `complete_graph`). With `skip_reflexivity`, rule groundings use the logic
     before the self-loop fix (see `generator.sample_grounding_groups`).
 
@@ -421,20 +421,20 @@ def fill_open_predicates(
     for pred in open_preds:
         budgets[pred] = PredicateProfile(
             domain=_remaining(
-                get_domain(client, source_uri, pred),
-                get_domain(client, graph_uri, pred),
+                get_domain(client, source_iri, pred),
+                get_domain(client, graph_iri, pred),
             ),
             range=_remaining(
-                get_range(client, source_uri, pred),
-                get_range(client, graph_uri, pred),
+                get_range(client, source_iri, pred),
+                get_range(client, graph_iri, pred),
             ),
-            frequency=targets[pred] - get_frequency(client, pred, graph_uri),
-            reflexivity=get_reflexivity(client, source_uri, pred)
-            - get_reflexivity(client, graph_uri, pred),
+            frequency=targets[pred] - get_frequency(client, pred, graph_iri),
+            reflexivity=get_reflexivity(client, source_iri, pred)
+            - get_reflexivity(client, graph_iri, pred),
         )
     state = _FillState(
         client=client,
-        graph_uri=graph_uri,
+        graph_iri=graph_iri,
         term_mapping=term_mapping,
         chunk_size=chunk_size,
         rules=rules,
@@ -444,7 +444,7 @@ def fill_open_predicates(
     )
     open_rules = sorted((r for r in rules if not rules[r].closed), key=rule_sort_key)
     for r_id in rules:
-        state.supports[r_id] = get_support(client, rules[r_id], graph_uri)
+        state.supports[r_id] = get_support(client, rules[r_id], graph_iri)
 
     for r_id in open_rules:
         rule = rules[r_id]

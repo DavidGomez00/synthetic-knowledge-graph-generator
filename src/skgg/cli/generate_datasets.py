@@ -294,14 +294,17 @@ def generate_dataset(
         subprocess.CalledProcessError: If one of the steps fails.
         requests.RequestException: If the repository can't be created or deleted.
     """
+    threshold = None if level is None else level.threshold
+    root_iri = f"http://skgg.org/{folder.name}"
+    rule_filter = rule_filter_label(None if threshold is None else float(threshold))
+    synthetic_iri = f"{root_iri}/skgg/{rule_filter}"
     graph = GraphConfig(
         name=folder.name,
         triple_file=triple_file(folder).name,
-        namespace=f"http://skgg.org/{folder.name}/",
-    )
-    threshold = None if level is None else level.threshold
-    synthetic_uri = graph.synthetic_uri(
-        rule_filter_label(None if threshold is None else float(threshold))
+        base_graph=f"{root_iri}/base",
+        synthetic_graph=synthetic_iri,
+        # The benchmark's files hold bare terms.
+        namespace=f"{root_iri}/",
     )
     # Each level has its own repository, so the levels of a dataset can run at once.
     repository = f"{REPOSITORY_PREFIX}{folder.name}"
@@ -343,11 +346,7 @@ def generate_dataset(
                     str(config),
                     *(["--skip-reflexivity"] if skip_reflexivity else []),
                     *(["--pca-conf", threshold] if threshold is not None else []),
-                    *(
-                        ["--copy-relations", *copy_relations]
-                        if copy_relations
-                        else []
-                    ),
+                    *(["--copy-relations", *copy_relations] if copy_relations else []),
                     *(["--cap-completion"] if cap_completion else []),
                 ],
                 [
@@ -355,8 +354,8 @@ def generate_dataset(
                     "download",
                     "-f",
                     str(config),
-                    "--graph-uri",
-                    synthetic_uri,
+                    "--graph-iri",
+                    synthetic_iri,
                     "-o",
                     str(download_stem),
                 ],
@@ -409,9 +408,7 @@ def generate_all(
     datasets = find_datasets(root, names)
     jobs: list[tuple[Path, RuleLevel | None]] = [(folder, None) for folder in datasets]
     if levels is not None:
-        table = read_levels(
-            levels_file or output_root / "rule_levels.tsv"
-        )
+        table = read_levels(levels_file or output_root / "rule_levels.tsv")
         jobs = []
         for folder in datasets:
             for name in levels:
