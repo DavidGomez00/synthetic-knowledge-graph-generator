@@ -129,7 +129,7 @@ The analysis scripts don't read `exp_datasets_pca/` yet.
 
 ## Splits and training
 
-The machine that trains splits each copy with VANILLA's 80/20 split, as for every other dataset (`scripts/split_vanilla.py`, see `AGENTS.md`), so the levels of a dataset differ only in their graph:
+The machine that trains splits each copy with VANILLA's 80/20 split, as for every other dataset (`scripts/split_vanilla.py`, see [Splits](commands.md#splits)), so the levels of a dataset differ only in their graph:
 
 ```bash
 python scripts/split_vanilla.py exp_datasets/*_ours_*/*.tsv exp_datasets/*_kbgen_*/*.tsv

@@ -1,7 +1,7 @@
 """End-to-end experiment entry point: metrics → initial facts (F0) → deduced facts
 (F*), the synthetic graph.
 
-See `run_synthetic_graph_experiment` and AGENTS.md's "Running an experiment"
+See `run_synthetic_graph_experiment` and README.md's "Run the pipeline"
 section for the full pipeline description.
 """
 

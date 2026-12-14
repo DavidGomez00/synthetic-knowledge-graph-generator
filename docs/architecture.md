@@ -1,6 +1,6 @@
 # Architecture
 
-This page expands the module map in [`AGENTS.md`](../AGENTS.md) with diagrams and the reasons behind the design. [`concepts.md`](concepts.md) defines the domain terms used below (initial and deduced facts, Horn rule, closure, predicate profile, ...), and [`algorithm.md`](algorithm.md) describes the method independently of the code.
+This page describes the modules, with diagrams and the reasons behind the design. [`concepts.md`](concepts.md) defines the domain terms used below (initial and deduced facts, Horn rule, closure, predicate profile, ...), and [`algorithm.md`](algorithm.md) describes the method independently of the code.
 
 ## Data flow
 

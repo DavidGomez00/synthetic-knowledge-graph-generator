@@ -183,5 +183,4 @@ logs/              # run logs (ignored by git)
 - [`docs/training-protocol.md`](docs/training-protocol.md): every detail of how the models are trained and evaluated, and how the copies are compared with their originals.
 - [`docs/architecture.md`](docs/architecture.md): components and data flow, with diagrams.
 - [`docs/concepts.md`](docs/concepts.md): glossary of domain terms (initial and deduced facts, Horn rules, closure, ...).
-- [`AGENTS.md`](AGENTS.md): short guide for AI coding agents, with pointers to the rest (`CLAUDE.md` imports it for Claude Code).
 - [`BACKLOG.md`](BACKLOG.md): known issues and pending refactors; check before assuming a code path is exercised/working.
