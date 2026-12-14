@@ -11,7 +11,7 @@ This page lists the steps to run `cli/generate_datasets.py` on a machine other t
 
 ## 1. Get the code and the datasets
 
-The datasets (`exp_datasets/<dataset>/`, with each `<dataset>.unified.tsv` and its rules, `<dataset>.csv`) are tracked in git, so the clone has everything the batch reads. So are the copies of PyGraft, made on 11 November 2026 (`<dataset>_pygraft/`), and the rule-level copies of this generator and kbgen (`<dataset>_ours_r25` … `_r100`, `_kbgen_r25` … `_r100`). The full copies this batch writes (`<dataset>_ours/`) and those of kbgen (`<dataset>_kbgen/`) were removed from git on 17 November 2026, because the two generators used different rules there and are not comparable.
+The datasets (`exp_datasets/<dataset>/`, with each `<dataset>.unified.tsv` and its rules, `<dataset>.csv`) are tracked in git, so the clone has everything the batch reads. So are the rule-level copies of this generator (`<dataset>_ours_r25` … `_r100`) and the kbgen and PyGraft copies. The full copies this batch writes (`<dataset>_ours/`) were removed from git on 17 November 2026.
 
 ```bash
 git clone git@github.com:DavidGomez00/synthetic-knowledge-graph-generator.git

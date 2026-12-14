@@ -97,6 +97,5 @@ python scripts/split_vanilla.py --root exp_datasets_capped exp_datasets_capped/f
 | Script | Checks |
 |---|---|
 | `scripts/check_outputs.py` | Each copy against its source: triples, duplicates, malformed lines, new entities, missing relations, and each relation's frequency, degrees and self-loops. `--suffix _ours_r25` picks the copies. Exits with status 1 if one is missing or malformed |
-| `scripts/check_kbgen_levels.py` | kbgen's rule-level copies against kbgen's `summary.csv` (`--summary`): rules given and parsed, facts kept within 0.1%, no relation lost, and with `--splits` their splits |
 | `scripts/rule_witnesses.py` | For each rule with std confidence 1, its body groundings and the distinct head pairs they reach, on the source and on the copy ([`family-growth.md`](family-growth.md)) |
 | `scripts/family_structure.py` | How much of `family`'s structure a graph keeps. `--chain RULES` first applies the rules with std confidence 1 |

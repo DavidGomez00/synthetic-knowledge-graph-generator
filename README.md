@@ -152,7 +152,7 @@ python -m skgg.cli.generate_datasets --datasets frenchN_M WN18RR --force
 python scripts/check_outputs.py                                         # compare each copy with its source
 ```
 
-`scripts/check_outputs.py` compares each copy with its source: triple counts, new entities, and, per relation, the frequency, the degrees and the number of self-loops. [`docs/generate-benchmarks.md`](docs/generate-benchmarks.md) lists the steps to run the batch on another machine, from the clone to bringing the copies back. Git tracks the rule-level copies of both generators (`<folder>_ours_r25` to `_r100`, a few `_pca1`, and the same for `_kbgen`) and those of PyGraft (`<folder>_pygraft/`); the full `<folder>_ours/` and `<folder>_kbgen/` copies were removed on 17 November 2026 because the two generators used different rules there. [`docs/benchmark-copies.md`](docs/benchmark-copies.md) describes how each set was made, and `runs/rule-levels/` records how the rule-level copies were made.  [`docs/generation-times.md`](docs/generation-times.md) compares how long each method took.
+`scripts/check_outputs.py` compares each copy with its source: triple counts, new entities, and, per relation, the frequency, the degrees and the number of self-loops. [`docs/generate-benchmarks.md`](docs/generate-benchmarks.md) lists the steps to run the batch on another machine, from the clone to bringing the copies back. Git tracks the [rule-level copies](docs/rule-levels.md), `<folder>_ours_r25` to `_r100` and a few `_pca1`; the full `<folder>_ours/` copies were removed on 17 November 2026. [`docs/benchmark-copies.md`](docs/benchmark-copies.md) describes how they were made and [`docs/generation-times.md`](docs/generation-times.md) how long they took. The kbgen and PyGraft copies in `exp_datasets/` were made outside this repository and are here only for comparison.
 
 ## Project layout
 
@@ -175,8 +175,8 @@ logs/              # run logs (ignored by git)
 - [`docs/commands.md`](docs/commands.md): reference of the commands and data scripts, beyond the examples above.
 - [`docs/analysis.md`](docs/analysis.md): the scripts that write the tables and figures, and the state of the tracked ones.
 - [`docs/generate-benchmarks.md`](docs/generate-benchmarks.md): generating the benchmark copies on another machine.
-- [`docs/benchmark-copies.md`](docs/benchmark-copies.md): how the benchmark copies of this generator, kbgen and PyGraft were made: code, settings, commands and checks.
-- [`docs/generation-times.md`](docs/generation-times.md): time to make each benchmark copy with this generator, kbgen and PyGraft.
+- [`docs/benchmark-copies.md`](docs/benchmark-copies.md): how this generator's benchmark copies were made: code, settings, commands and checks.
+- [`docs/generation-times.md`](docs/generation-times.md): time to make each of this generator's benchmark copies.
 - [`docs/rule-confidence.md`](docs/rule-confidence.md): how the std and PCA confidence of the mined rules change on the copies of this generator, kbgen and PyGraft.
 - [`docs/family-growth.md`](docs/family-growth.md): why this generator's copies of `family` are 3 to 4.9 times its size, and why no other dataset grows.
 - [`docs/kge_training.md`](docs/kge_training.md): training the KGE models on the benchmark, in parallel and resumably, with the measured run times.

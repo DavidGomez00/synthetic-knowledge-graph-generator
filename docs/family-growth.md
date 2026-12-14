@@ -137,7 +137,7 @@ The source does have rules that say siblings share their parents, and the genera
 - rules 7 to 11 (std confidence 1), e.g. 7, `?b brother ?f & ?a mother ?f => ?a mother ?b`, and 8, the same with `father`, at 2.45 to 3.91 groundings per pair. They are recursive (`mother` and `father` in body and head), so cycle removal drops them at every level;
 - rules 43, 45 and 50 (std confidence 0.997 to 0.998, PCA confidence 1): `?a father ?f & ?b sister ?f => ?a father ?b`, the same with `mother`, and `?a brother ?f & ?b sister ?f => ?a brother ?b`. In the std setting they are partial and kept from `r25` on, but the complete rules are grounded first and spend the budgets of `father`, `mother` and `sister`, so in `family_ours_r100` they reach 7 of 612, 5 of 595 and 46 of 1,346 groundings (see its log in `runs/rule-levels/ours/`). In the PCA setting they are complete and recursive, so cycle removal drops them.
 
-kbgen, given the same rules from `r25` on, fires a rule each time it adds a fact that matches its body, rules 43, 45 and 50 included, so each new `sister` fact gets the father and mother of the sibling. Its copies keep part of the structure from `r25` on (1,417 to 1,840 sibling facts sharing a parent), while its `std1` copy, without those rules, keeps none (6 of 3,099).
+The kbgen copies, given the same rules from `r25` on, 43, 45 and 50 included, keep part of the structure from `r25` on (1,417 to 1,840 sibling facts sharing a parent), while the `std1` copy, without those rules, keeps none (6 of 3,099).
 
 ## The PCA setting
 
@@ -145,9 +145,9 @@ The PCA setting makes four more `family` compositions complete: rules 201, 202, 
 
 Since the PCA setting makes more rules complete (105 of the 2,057 mined rules against 84), it puts more rules beyond the frequency budget, and so more datasets at risk of this growth. On the current benchmark the rules it adds outside `family` are all recursive and removed.
 
-## kbgen
+## The kbgen copies
 
-kbgen (`runs/rule-levels/kbgen/kb_models/model_m3.py`) has no completion step. Each time it adds a fact, every rule with that fact's relation in its body fires with probability equal to its PCA confidence (`pca=True`, the default of `synthesize.py`), and the rule's facts can trigger further rules, up to 10 levels deep (`max_recurr`). A fact made by a rule spends the same budget as a random fact: kbgen keeps counts per relation, per relation and subject type, and per relation, subject type and object type, and adds a rule's fact only if the last of these is above 0 (`produce_rules`); each fact costs 1/1.1 of a count, so a relation can reach about 1.1 times its source frequency, and synthesis stops at the source's total. Its `family` copies therefore keep the source's size (28,262 triples at every level), but the cap hides the lost structure instead of keeping it: a rule whose head relation has no budget left doesn't fire, which lowers its confidence in the copy, and `father` and `mother` end at 779 and 807 against 2,010 and 1,714.
+The `family` copies of kbgen keep the source's size (28,262 triples at every level), because kbgen caps each relation. The cap hides the lost structure instead of keeping it: `father` and `mother` end at 779 and 807 facts against 2,010 and 1,714.
 
 ## Consequences
 
@@ -161,7 +161,7 @@ Only the first is applied, as an option. From the least to the most work:
 1. Cap completion at each relation's frequency, as kbgen caps its rules. This is `--cap-completion` (`cli/main.py`, `cli/generate_datasets.py`), made on 19 November 2026; [`completion-cap.md`](completion-cap.md) gives the method and its effect. The capped `family` copies keep the source's size (27,325 to 28,354 triples) and come close to its degrees, but the 26 complete rules lose PCA confidence 1 (mean 0.35 to 0.39) and the structure is still lost (26 of 5,733 sibling facts share a parent at `r100`).
 2. Keep the random step (Mechanism 3) from making body groundings of complete rules that reach new head pairs. This removes the groundings the random triples add, but doesn't rebuild the source's convergence.
 3. Ground each complete rule with the source's number of groundings per head pair, so that rule 12's 3,022 groundings reach 772 pairs: `a`'s siblings get `a`'s mother. Rules 3, 4, 12 and 13 depend on the same parent structure, so the generator would have to build it once, consistently, for all of them.
-4. Apply the structure rules: rules 7 to 11, 43, 45 and 50 say that siblings share their parents. Exempting them from cycle removal, or grounding them before the compositions, would build the convergence that the compositions need, as kbgen's incremental firing partly does.
+4. Apply the structure rules: rules 7 to 11, 43, 45 and 50 say that siblings share their parents. Exempting them from cycle removal, or grounding them before the compositions, would build the convergence that the compositions need.
 
 `BACKLOG.md` tracks them under "Complete rules with several witnesses per head pair overshoot".
 

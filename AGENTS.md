@@ -58,8 +58,9 @@ python -m skgg.cli.graph download -f french_royalty.json --graph-iri http://Fren
 - **Complete and partial rules.** A rule is complete if its **PCA** confidence is 1, and only those are kept by default. A kept rule below 1 is partial: F0 grounds it with its head and completion never applies it. Only `cli/complete.py` filters on std confidence by default. Text that calls std confidence 1 the default predates 2026-11-19.
 - **SPARQL** is built and run only in `core/queries.py`.
 - **Type triples.** `french`, `french1_1` and `frenchN_1` keep the `type` triples of their original files. Generate from them with `--copy-relations type`, or people get random types ([`docs/type-triples.md`](docs/type-triples.md)).
+- **kbgen and PyGraft.** Their copies were made outside this repository and are here only for comparison. Don't document how they were made: git ignores `docs/baselines/`, `baselines/`, `docs/generate-kbgen-levels.md` and every file but the `.tsv` in their folders.
 - **Rules CSVs** come from `mine_rules/run_amie.py`. A rule keeps its `rule_id` whatever the threshold.
-- **Logs of synthetic copies.** Every copy keeps the logs of the run that made it, next to it and tracked by git. A new generator or batch script must do the same ([`docs/benchmark-copies.md`](docs/benchmark-copies.md#logs-of-each-copy)).
+- **Logs of synthetic copies.** Every copy of ours keeps the logs of the run that made it, next to it and tracked by git. A new generator or batch script must do the same ([`docs/benchmark-copies.md`](docs/benchmark-copies.md#logs-of-each-copy)).
 - **Duplicated code.** `scripts/format_change.py` repeats the conversion of `core/triples.py` without importing it. Change both.
 - **Tracked outputs.** In `exp_analysis/` git tracks the data, not the figures and tables made from it. Some tracked tables are incomplete or out of date ([`docs/analysis.md`](docs/analysis.md#state-of-the-tracked-tables)).
 
@@ -99,7 +100,7 @@ src/skgg/
 | `cli/generate_datasets.py`, `cli/rule_levels.py` | Make the benchmark copies; choose their rule thresholds | [rule levels](docs/rule-levels.md) |
 | `mine_rules/run_amie.py`, `mine_datasets.py` | Mine rules with AMIE3 | [commands](docs/commands.md#mining-rules) |
 | `scripts/split_vanilla.py`, `merge_splits.py` | Make the 80/20 splits (training is done in another repository); join old splits | [commands](docs/commands.md#splits) |
-| `scripts/check_outputs.py`, `check_kbgen_levels.py`, `rule_witnesses.py`, `family_structure.py` | Check and study the copies | [commands](docs/commands.md#checking-copies) |
+| `scripts/check_outputs.py`, `rule_witnesses.py`, `family_structure.py` | Check and study the copies | [commands](docs/commands.md#checking-copies) |
 | `scripts/train_kge.py`, `kge_eta.py`, `upload_results.py` | Train the seven models, follow the training, push the results | [training](docs/kge_training.md) |
 | `kgc_benchmark/report_results.py`, `scripts/validation_eta.py` | Rank the test triples of the finished runs; follow the ranking | [analysis](docs/analysis.md#report_resultspy) |
 | `scripts/compare_results.py`, `results_table.py`, `rule_set_table.py`, `rule_confidence.py`, `characterize_datasets.py`, `cytoscape_tables.py` | Write the tables and figures | [analysis](docs/analysis.md) |
@@ -116,7 +117,6 @@ src/skgg/
 | `exp_results_std/` | Runs on 17 copies of ours that were replaced or removed on 2026-11-19. The copies that replaced them are not trained yet |
 | `exp_analysis/` | Results: metrics, predictions, dataset statistics |
 | `runs/` | Scripts and records of the rule-level batches, ignored by git since 2026-12-14. Commit `e3551167` is the last with them |
-| `baselines/` | kbgen's patch and earlier run records |
 | `logs/` | Run logs, ignored by git. Each copy's own logs are next to it |
 
 ## Writing documentation
