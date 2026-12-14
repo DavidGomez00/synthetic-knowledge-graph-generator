@@ -17,7 +17,7 @@ Because the cap leaves derivable heads out, a complete rule whose head relation 
 
 ## The copies
 
-The copies are in `exp_datasets_capped/`, which git ignores since 2026-12-14 (commit `2a3c0ae0` is the last one that has it), next to symlinks to the sources, to kbgen's and PyGraft's copies and to `exp_datasets/rule_levels.tsv`, so the analysis scripts can take it as `--root`. Each run's log is next to its copy and in `logs/ours_capped/`:
+The copies are in `exp_datasets_capped/`, which git ignores since 2026-12-14, like their results in `exp_results_capped/` and `exp_analysis_capped/` (commit `2a3c0ae0` is the last one that has the three folders), next to symlinks to the sources, to kbgen's and PyGraft's copies and to `exp_datasets/rule_levels.tsv`, so the analysis scripts can take it as `--root`. Each run's log is next to its copy and in `logs/ours_capped/`:
 
 ```bash
 python -m skgg.cli.generate_datasets --cap-completion --datasets family french --levels pca1 r25 r50 r75 r100 --output-root exp_datasets_capped --rule-levels exp_datasets/rule_levels.tsv --log-dir logs/ours_capped --times exp_datasets_capped/times.tsv

@@ -27,10 +27,6 @@ pdfs
 # Output of scripts/train_kge.py: exp_results is tracked, except the progress table, rewritten after every epoch
 exp_results/progress.csv
 exp_results/progress.csv.*.tmp
-# the same for the copies made with completion capped (docs/completion-cap.md)
-exp_results_capped/progress.csv
-exp_results_capped/progress.csv.*.tmp
-!exp_results_capped/*/logs/
 exp_checkpoints_capped
 !exp_results/*/logs/
 exp_checkpoints
@@ -44,10 +40,6 @@ mine_rules/*.jar
 
 # State of a running validation (kgc_benchmark/report_results.py), local to each machine
 exp_analysis/progress.csv
-exp_analysis_capped/progress.csv
-exp_analysis_capped/validation_state.json
-exp_analysis_capped/.validation.lock
-exp_analysis_capped/**/.*.tmp
 exp_analysis/validation_state.json
 exp_analysis/.validation.lock
 exp_analysis/**/.*.tmp
@@ -98,5 +90,8 @@ exp_datasets/YAGO3-10_w_metadata_kbgen/YAGO3-10_w_metadata_kbgen.tsv
 /docker-compose.override.yml
 /docs/docker.md
 
-# Copies made with --cap-completion, kept only on this machine (docs/completion-cap.md)
+# Copies made with --cap-completion and their results, kept only on this machine
+# (docs/completion-cap.md)
 /exp_datasets_capped/
+/exp_results_capped/
+/exp_analysis_capped/

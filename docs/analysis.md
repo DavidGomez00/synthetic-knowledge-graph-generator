@@ -16,7 +16,7 @@ In the tables, `NAME` is this generator. PyGraft's copies are made without rules
 
 ## What git tracks
 
-Git tracks the data behind the tables, in `exp_analysis/` and `exp_analysis_capped/`: each run's `predictions.csv.gz`, each dataset's CSVs (`metrics`, `ranking_agreement`, `relations`, `relation_comparison`, `training_losses`), `metrics.csv`, `dataset_characteristics.csv`, `relation_characteristics.csv`, `rule_sets.csv`, `rule_confidence/rules.csv` and `summary.csv`, and the CSVs of `cytoscape/`. `.gitignore` leaves out every figure (`.png`) and generated table (`.tex`, `.md`, `results_tables*/`, `structural_tables/`). Run the scripts again to rebuild them.
+Git tracks the data behind the tables, in `exp_analysis/`: each run's `predictions.csv.gz`, each dataset's CSVs (`metrics`, `ranking_agreement`, `relations`, `relation_comparison`, `training_losses`), `metrics.csv`, `dataset_characteristics.csv`, `relation_characteristics.csv`, `rule_sets.csv`, `rule_confidence/rules.csv` and `summary.csv`, and the CSVs of `cytoscape/`. `.gitignore` leaves out every figure (`.png`) and generated table (`.tex`, `.md`, `results_tables*/`, `structural_tables/`). Run the scripts again to rebuild them.
 
 ### State of the tracked tables
 
