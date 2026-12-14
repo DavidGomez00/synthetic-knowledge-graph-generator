@@ -159,4 +159,4 @@ flowchart TD
 
 ## Known rough edges
 
-See [`BACKLOG.md`](../BACKLOG.md) for the current list.
+[Section 8 of `algorithm.md`](algorithm.md#8-limitations-future-work-and-open-questions) lists the limitations of the method.

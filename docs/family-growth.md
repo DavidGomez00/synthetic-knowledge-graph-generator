@@ -163,8 +163,6 @@ Only the first is applied, as an option. From the least to the most work:
 3. Ground each complete rule with the source's number of groundings per head pair, so that rule 12's 3,022 groundings reach 772 pairs: `a`'s siblings get `a`'s mother. Rules 3, 4, 12 and 13 depend on the same parent structure, so the generator would have to build it once, consistently, for all of them.
 4. Apply the structure rules: rules 7 to 11, 43, 45 and 50 say that siblings share their parents. Exempting them from cycle removal, or grounding them before the compositions, would build the convergence that the compositions need.
 
-`BACKLOG.md` tracks them under "Complete rules with several witnesses per head pair overshoot".
-
 ## Reproducing the numbers
 
 ```bash

@@ -111,4 +111,4 @@ python -m skgg.cli.main -f french_royalty.json --copy-relations type --skip-edb 
 
 ## Troubleshooting
 
-- Full architecture and known rough edges: [`architecture.md`](architecture.md), [`concepts.md`](concepts.md), [`../BACKLOG.md`](../BACKLOG.md).
+- Full architecture, terms and limitations: [`architecture.md`](architecture.md), [`concepts.md`](concepts.md), [section 8 of `algorithm.md`](algorithm.md#8-limitations-future-work-and-open-questions).
