@@ -1,0 +1,48 @@
+# GENERAL ARGS #
+schema_name: exp_datasets_type/french1_1
+format: xml
+
+# Written by synthesize_exp_datasets.py from /home/master/GitHub/Synthetic Knowledge Graph Generator/exp_datasets_type/french1_1/french1_1.unified.tsv.
+# Run with generate_kg only: the schema files next to this one were derived
+# from the input, and generate()/generate_schema() would overwrite them.
+
+# SCHEMA ARGS (descriptive only; generate_kg does not read them) #
+## CLASSES ##
+num_classes: 1
+max_hierarchy_depth: 1
+avg_class_depth: 1
+class_inheritance_ratio: 0.0
+avg_disjointness: 0.0
+verbose: true
+
+## RELATIONS ##
+num_relations: 11
+relation_specificity: 1.0
+prop_profiled_relations: 1.0
+profile_side: both
+prop_symmetric_relations: 0.0
+prop_asymmetric_relations: 0.55
+prop_inverse_relations: 0.0
+prop_transitive_relations: 0.09
+prop_reflexive_relations: 0.0
+prop_irreflexive_relations: 0.91
+prop_functional_relations: 1.0
+prop_inverse_functional_relations: 0.09
+prop_subproperties: 0.0
+
+# KNOWLEDGE GRAPH ARGS ##
+# Unique entities and relation triples of the input (no type triples).
+num_entities: 2639
+num_triples: 7957
+# fast_gen off: above 30000 entities it would type entities in batches and
+# drop up to (ratio - 1) entities; with one class it saves nothing.
+fast_gen: false
+oversample: false
+# Equal weights: PyGraft assigns relation weights at random, so 1.0 gives the
+# closest relation mix in expectation (see the french_royalty note).
+relation_balance_ratio: 1.0
+prop_untyped_entities: 0.16180371352785147
+avg_depth_specific_class: 1.0
+multityping: false
+avg_multityping: 1.0
+kg_check_reasoner: false
