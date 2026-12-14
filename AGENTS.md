@@ -27,7 +27,6 @@ ruff check . && mypy src                   # run by hand, there is no CI
 - GraphDB keeps its home in `GRAPHDB_HOME` (default `/mnt/Pandora/graphdb-home`), which a `.env` file next to `docker-compose.yml` can set. Create the repository that a config names before using it.
 - The code also supports Virtuoso, but `docker-compose.yml` no longer starts it. `db_config.auth_type` is `BASIC` for GraphDB and `DIGEST` for Virtuoso.
 - `.gitignore` ignores `tests/`: add a new test file with `git add -f`.
-- The `Dockerfile` image trains models on machines without a clone ([`docs/docker.md`](docs/docker.md)).
 
 ## Running the pipeline
 

@@ -9,8 +9,7 @@ AMIE3 is invoked as a subprocess:
 
 The jar is not tracked in git: download `amie3.5.1.jar` from
 https://github.com/dig-team/amie/releases into this folder, or point `--jar`
-or the `AMIE_JAR` environment variable at it (the Docker image sets
-`AMIE_JAR=/opt/amie/amie3.5.1.jar`).
+or the `AMIE_JAR` environment variable at it.
 
 Its plain-text stdout table is parsed and written out as CSV with columns:
 
