@@ -39,7 +39,7 @@ Known issues and pending features. Resolved items are archived in `BACKLOG_ARCHI
 - [ ] **`metrics.py`** *(low priority)*: `GraphMetrics.from_iri` dumps its result to `logs/metrics/<iri>.json` for debugging. There's still no path to make the pipeline consume that JSON instead of re-querying the graph over SPARQL.
 
 ## Schema support
-- [ ] Add schema support. The schema is a `<graph_name>.schema.ttl` file that defines the classes and their properties in the graph.
+- [ ] Add schema support. The schema is a `<graph_name>.schema.ttl` file that defines the classes (`owl:Class`) and the relations between entities (`owl:ObjectProperty` with `rdfs:domain` and `rdfs:range`) of the graph.
   - [x] Add a schema template (`schemas/template.ttl`) and the French Royalty schema (`data/fr/fr.ttl`). Both are no longer in the project: `schemas/` was removed on 2026-11-11.
   - [ ] Add a `schema_file` config field and parse the schema.
   - [ ] Decide how to use the schema in the pipeline.
@@ -56,7 +56,3 @@ Known issues and pending features. Resolved items are archived in `BACKLOG_ARCHI
 - [ ] **Cycle removal leaves some datasets without rules** (`core/cycles.py`): on the rules mined in `exp_datasets/`, 5 of the 24 datasets have rules with std confidence 1 and lose all of them in `remove_minimal_cyclic_rules`: `YAGO3-10` and `YAGO3-10_N_M` (3 rules each), `YAGO3-10_1_N` (1), `french1_1` (6) and `frenchN_1` (2). `SGKG1` to `SGKG4` keep 2, 1, 1 and 4 rules (from 4, 3, 3 and 6), `family` goes from 37 to 18 and `french` from 12 to 3. `WN18RR` and `WN18RRN_M` keep both their rules, which are symmetric and exempt (section 5.4 of `docs/algorithm.md`). At PCA 0.9, `WN18RR1_1`, `WN18RRN_1` and `YAGO3-10_1_1` lose all their rules. The 11 datasets with no std confidence 1 rule before the removal are an accepted outcome of the proposal; losing every rule in this step may be a limit of the approach.
   - [ ] Find which rules are removed in these datasets and why.
   - [ ] Decide whether the generator can keep more of them, for example by supporting recursive or cyclic rules during completion.
-
-
-# Future work
-- [ ] Add support for literals.

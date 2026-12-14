@@ -9,7 +9,7 @@ pip install -r requirements.txt
 pip install -e .          # installs `skgg` from src/ in editable mode
 ```
 
-Requires Python >= 3.10.
+Requires Python >= 3.10. `requirements.txt` is a `pip freeze --exclude-editable` of the environment the experiments run in (Python 3.10.22, PyTorch 2.14.1 for CUDA 13.0). `pyproject.toml` lists no dependencies. Without `pip install -e .`, put `src` on `PYTHONPATH`.
 
 ## 2. Start a graph database
 
@@ -23,7 +23,7 @@ The GraphDB home defaults to `/mnt/Pandora/graphdb-home`. To keep it in another 
 
 GraphDB doesn't auto-create repositories from a client connection the way Virtuoso auto-creates graphs — before running anything, open the GraphDB Workbench at `http://localhost:7200` and create a repository whose ID matches the config's `sparql_endpoint` (for `french_royalty.json`: `repositories/FrenchRoyalty` → repository ID `FrenchRoyalty`).
 
-If you'd rather use Virtuoso instead, `docker compose --profile virtuoso up` brings up Virtuoso (port 8890) + a YASGUI SPARQL UI (port 8080); point a config's `data.database_url`/`sparql_endpoint` at it and set `db_config.auth_type` to `"DIGEST"` (GraphDB uses `"BASIC"`).
+The code also supports Virtuoso, but `docker-compose.yml` doesn't start it. To use a Virtuoso of your own, point a config's `data.database_url`/`sparql_endpoint` at it and set `db_config.auth_type` to `"DIGEST"`.
 
 ## 3. Prepare the data
 
@@ -89,7 +89,7 @@ This computes `GraphMetrics` from the base graph, generates F0 into `<synthetic_
 The CLI also accepts:
 - `--skip-edb` — skip initial-fact generation and reuse whatever triples already sit in the initial facts graph below the run's synthetic graph (e.g. from a previous run). The run fails if that graph is empty.
 - `--log-level DEBUG` (or `INFO`/`WARNING`/...) — override the config's `logging.level` for this run only, without editing the JSON file.
-- `--pca-conf 0.9` — keep only the rules with PCA confidence >= 0.9 for this run, overriding the config's `rules.pca_threshold`. Without either, the rules with std confidence 1 are kept. Excluded rules are left out of every pipeline step. A kept rule with std confidence below 1 is a [partial rule](concepts.md#complete-and-partial-rules): initial-fact generation builds round(PCA confidence × support) of its groundings with their head, after the rules with std confidence 1, and completion doesn't apply it. The threshold doesn't change the synthetic graph's name, so add `--synthetic-iri` to keep an earlier run's graph.
+- `--pca-conf 0.9` — keep only the rules with PCA confidence >= 0.9 for this run, overriding the config's `rules.pca_threshold`. Without either, the rules with PCA confidence 1 are kept. Excluded rules are left out of every pipeline step. A kept rule with PCA confidence below 1 is a [partial rule](concepts.md#complete-and-partial-rules): initial-fact generation builds round(PCA confidence × support) of its groundings with their head, after the rules with PCA confidence 1, and completion doesn't apply it. The threshold doesn't change the synthetic graph's name, so add `--synthetic-iri` to keep an earlier run's graph.
 - `--synthetic-iri http://FrenchRoyalty.org/skgg/test` — write the synthetic graph to this IRI instead, F0 to `.../skgg/test/edb` and the filled graph to `.../skgg/test/filled`, so a run doesn't replace the graphs of an earlier one. `--skip-edb` then reuses `.../skgg/test/edb`.
 - `--base-iri http://FrenchRoyalty.org/complete` — read the source graph from this IRI instead of `http://FrenchRoyalty.org/base`. The metrics, the fill step and the summary read it.
 - `--namespace http://FrenchRoyalty.org/` — deprecated: put the rules' bare terms under this namespace instead of the config's `graph.namespace`. Use files with full IRIs instead.
@@ -107,7 +107,7 @@ python -m skgg.cli.main -f french_royalty.json --skip-edb --log-level DEBUG
 | Downloaded synthetic graphs (`<dataset>.skgg.<filter>.tsv`, `.filled.tsv`) | the path given to `cli/graph.py download -o` |
 | Experiment configs | `configurations/*.json` |
 | Named graphs (base/F0/synthetic/filled) | in the running Virtuoso/GraphDB instance, under the IRIs given in the config's `graph` section (see [Graph layout](architecture.md#graph-layout)). `cli/main.py` writes no graph to disk |
-| Run logs | `logs/` (gitignored) |
+| Run logs | `logs/`; git tracks only those of synthetic graph generation |
 
 ## Troubleshooting
 

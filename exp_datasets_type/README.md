@@ -30,3 +30,20 @@ Check: each `<d>.unified.tsv` here without its `type` lines is byte for byte the
 No rules were mined on these graphs. `<d>/<d>.csv` is a copy of `exp_datasets/<d>/<d>.csv`, mined without the `type` triples, so no rule uses `type`, and `rule_levels.tsv` has the rows of `exp_datasets/rule_levels.tsv` for these three datasets.
 
 Next to each dataset are its rule-level copies by this generator and by kbgen, `<d>_ours_<level>/` and `<d>_kbgen_<level>/`, at pca1 and r25 to r100 (13 per generator; `french1_1` and `frenchN_1` use no rule at pca1). This generator copies the source's `type` triples (`cli/main.py --copy-relations type`); kbgen gives its own entities classes learned from them, and its copies keep every line of its output, its schema included. `runs/rule-levels-type/` has the script, the logs, the checks and a table of the copies. The copies are split 80/20 like the datasets (`python scripts/split_vanilla.py --root exp_datasets_type exp_datasets_type/*_ours_*/*.tsv exp_datasets_type/*_kbgen_*/*.tsv`, 2026-11-19).
+
+## PyGraft copies (2026-11-20)
+
+`<d>_pygraft/<d>_pygraft.tsv` is PyGraft's copy of each dataset, made with the driver of `exp_datasets/` (`~/GitHub/pygraft/synthesize_exp_datasets.py`, see "PyGraft" in `docs/benchmark-copies.md`), extended for type triples. The schema has one class, `Person`, the class of the source's entities. A relation gets `Person` as its domain (range) only if every subject (object) of it is typed in the source, so `gender`, `hasSpouse` and `name`, whose objects are untyped values, have no range and PyGraft draws their objects from its untyped entities. `prop_untyped_entities` is the source's share of untyped entities (432 of 2,644 in `french`), so PyGraft types exactly as many entities as the source. The copy has PyGraft's facts, a line `E<i> type Person` for each typed entity of its facts (the typing PyGraft writes to `full_graph.rdf`), and the source's 10 schema lines (`child type ...#Property`), copied as they are.
+
+```bash
+cd ~/GitHub/pygraft
+~/.pyenv/versions/NeSy/bin/python synthesize_exp_datasets.py --root "<repository>/exp_datasets_type" --datasets french french1_1 frenchN_1 --jobs 3   # 12 s
+```
+
+| Copy | Lines | Facts | Entities | Typed | TVD of relation shares |
+|---|---:|---:|---:|---:|---:|
+| french_pygraft | 12,554 | 10,332 | 2,644 | 2,212 | 0.263 |
+| french1_1_pygraft | 10,179 | 7,957 | 2,639 | 2,212 | 0.253 |
+| frenchN_1_pygraft | 7,393 | 5,171 | 2,259 | 2,212 | 0.457 |
+
+Each copy has its source's counts of lines, facts, entities and typed entities, no fact breaks a declared domain or range, and its schema lines equal the source's. On a graph without type triples the extended driver gives the same output as before: `french` regenerated from `exp_datasets/` gave a copy byte for byte equal to `exp_datasets/french_pygraft/french_pygraft.tsv`. Next to each copy are the run's log (`<copy>.log`), PyGraft's config (`<copy>.config.yml`), the relation schema (`<copy>.relation_info.json`) and the driver's statistics (`<copy>.stats.json`); the rest is in `~/GitHub/pygraft/output/exp_datasets_type/` and `results/exp_datasets_type/`. The copies are not split yet: `python scripts/split_vanilla.py --root exp_datasets_type exp_datasets_type/*_pygraft/*.tsv` on a machine with the VANILLA clone.

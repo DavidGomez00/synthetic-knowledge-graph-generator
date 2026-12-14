@@ -1,6 +1,6 @@
 # Generating the benchmark copies on another machine
 
-This page lists the steps to run `cli/generate_datasets.py` on a machine other than the one the project was developed on, check its output and bring the copies back. The batch writes one synthetic copy per dataset under `exp_datasets/`, `<dataset>_ours/<dataset>_ours.tsv`, at the default rule filter (std confidence 1) and without the fill step.
+This page lists the steps to run `cli/generate_datasets.py` on a machine other than the one the project was developed on, check its output and bring the copies back. The batch writes one synthetic copy per dataset under `exp_datasets/`, `<dataset>_ours/<dataset>_ours.tsv`, at the default rule filter (PCA confidence 1) and without the fill step.
 
 ## Requirements
 

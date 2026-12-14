@@ -122,6 +122,14 @@ The times are summed over datasets; [`generation-times.md`](generation-times.md)
 - kbgen spends 98.9% of its summed time in `synthesize.py`, and that time grows with the number of rules per relation more than with the size of the graph. family, with 31 rules per relation, took 5 h 54 min for 28,262 facts, longer than YAGO3-10_N_M took for 532,316.
 - PyGraft spends 99.9% in generation. Its time grows with the number of entities and with the functional and inverse-functional relations, whose checks scan every triple generated so far.
 
+## Logs of each copy
+
+Every copy keeps the logs of the run that made it next to its `.tsv`, and git tracks them, so the source of its numbers can be recovered. A new generator or batch script must keep its logs the same way.
+
+- Ours: `<copy>.log`, which `cli/generate_datasets.py` copies from `--log-dir`, and `<copy>_used.csv`, the rules used.
+- kbgen: `<copy>.log` (the level's commands and their output), `<copy>.base.log` (the dataset's tensor and models), `<copy>.stats.json` (rule IDs given, kbgen's counters, seconds per step) and `<copy>.rules.txt` (the rules as kbgen read them). `archive_logs` in `runs/rule-levels/kbgen/synthesize_exp_datasets.py` copies them at the end of each level. `--archive-only --levels <any> --work-dir DIR` copies them for the runs of `DIR` already made. The same files stay in `runs/*/kbgen-work/`, where git ignores the tensors, models and synthetic graphs.
+- PyGraft: the copies in `exp_datasets/` have no logs here. They are on the development laptop, in `~/GitHub/pygraft`.
+
 ## Where the code and the records are
 
 | Set | Copies | Driver and report | Logs and results |

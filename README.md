@@ -4,7 +4,7 @@ A tool for generating a **synthetic Knowledge Graph (KG)** from the topological 
 
 ## Requirements
 
-Graphs live in a graph database (Virtuoso or GraphDB) and are manipulated via SPARQL through `SPARQLWrapper`. We recommend using Docker containers to manage the graph databases.
+Graphs live in a graph database and are manipulated via SPARQL through `SPARQLWrapper`. `docker-compose.yml` runs GraphDB. The code also supports Virtuoso, which you have to start yourself.
 
 - Python >= 3.10
 - Docker (for the graph database)
@@ -18,12 +18,8 @@ pip install -e .          # installs the `skgg` package from src/ in editable mo
 
 ## Graph database
 
-`docker-compose.yml` defines two alternative stacks, selected via Compose profiles:
-
 ```bash
-docker compose --profile graphdb up    # GraphDB 10.7 (7200)
-docker compose --profile virtuoso up   # Virtuoso (8890) + YASGUI SPARQL UI (8080)
-docker compose --profile all up        # both
+docker compose --profile graphdb up    # GraphDB 10.7 on port 7200
 ```
 
 GraphDB keeps its home in `/mnt/Pandora/graphdb-home` by default. To use another folder on your machine, put `GRAPHDB_HOME=/path/to/graphdb-home` in a `.env` file next to `docker-compose.yml`. Git ignores that file.
@@ -34,7 +30,7 @@ Experiments are driven by JSON config files in `configurations/` (e.g. `french_r
 
 ### Prepare the data
 
-This method does not support literals yet, so the project keeps only the cleaned graph of each dataset, and that file is always the dataset's triple file. The original graph, with literals, stays outside the repository. `configurations/french_royalty.json` reads the benchmark copy of French Royalty in `exp_datasets/french/` (`french.unified.tsv` and its rules, `french.csv`). `skgg.cli.clean` writes the cleaned copy as a `.tsv` file, without literals or duplicate triples. For more details, see the preparation step in [`docs/architecture.md`](docs/architecture.md#data-flow).
+The pipeline supports literals as objects, so a new dataset needs no cleaning. The benchmark datasets are cleaned graphs, without literals, and their originals stay outside the repository. `configurations/french_royalty.json` reads the benchmark copy of French Royalty in `exp_datasets/french/` (`french.unified.tsv` and its rules, `french.csv`). `skgg.cli.clean` writes the cleaned copy as a `.tsv` file, without literals or duplicate triples. For more details, see the preparation step in [`docs/architecture.md`](docs/architecture.md#data-flow).
 
 ```bash
 python -m skgg.cli.clean path/to/original.tsv -o path/to/dataset.tsv                   # the original stays outside the project
@@ -74,7 +70,7 @@ python -m skgg.cli.graph upload -f french_royalty.json   # uploads graph.triple_
 python -m skgg.cli.graph upload -f french_royalty.json --triple-file french.unified.skgg.std=1.tsv --graph-iri http://FrenchRoyalty.org/skgg/std=1   # a file under data.input_dir, e.g. one written by download
 ```
 
-`graph.triple_file` is the dataset's cleaned graph, and `--triple-file` uploads another file instead. A bare filename resolves under `data.input_dir`, and a path containing `/` is used as given. `--graph-iri` uploads to a different named graph, e.g. to re-insert a downloaded synthetic graph into `http://FrenchRoyalty.org/skgg/pca=0.9`. `--log-level` overrides the config's `logging.level` for the run.
+`graph.triple_file` is the dataset's source graph, and `--triple-file` uploads another file instead. A bare filename resolves under `data.input_dir`, and a path containing `/` is used as given. `--graph-iri` uploads to a different named graph, e.g. to re-insert a downloaded synthetic graph into `http://FrenchRoyalty.org/skgg/pca=0.9`. `--log-level` overrides the config's `logging.level` for the run.
 
 ### Download a graph
 
@@ -142,13 +138,13 @@ run_synthetic_graph_experiment(Path("configurations/french_royalty.json"))
 
 This loads the config, computes graph metrics over SPARQL, parses the ontology and Horn rule set, generates F0, then grows the rule-derived facts until a fixed point, producing the synthetic graph.
 
-The config names the graphs: `graph.base_graph` is read and `graph.synthetic_graph` is written, with F0 at `<synthetic_graph>/edb` and, with `--fill`, the filled graph at `<synthetic_graph>/filled`. `--base-iri` and `--synthetic-iri` replace them for one run. The rule filter doesn't change the names, so pass `--synthetic-iri http://FrenchRoyalty.org/skgg/pca=0.9` with `--pca-conf 0.9` to keep the graph of an earlier threshold; a run warns when it replaces a synthetic graph. A rule that a PCA threshold keeps with std confidence below 1 is partial: initial-fact generation builds round(PCA confidence × support) of its groundings together with their head, after the rules with std confidence 1, and completion forward-chains only the rules with std confidence 1 (see [complete and partial rules](docs/concepts.md#complete-and-partial-rules)).
+The config names the graphs: `graph.base_graph` is read and `graph.synthetic_graph` is written, with F0 at `<synthetic_graph>/edb` and, with `--fill`, the filled graph at `<synthetic_graph>/filled`. `--base-iri` and `--synthetic-iri` replace them for one run. The rule filter doesn't change the names, so pass `--synthetic-iri http://FrenchRoyalty.org/skgg/pca=0.9` with `--pca-conf 0.9` to keep the graph of an earlier threshold; a run warns when it replaces a synthetic graph. Only the rules with PCA confidence 1 are kept by default. A rule that a lower threshold keeps with PCA confidence below 1 is partial: initial-fact generation builds round(PCA confidence × support) of its groundings together with their head, after the rules with PCA confidence 1, and completion forward-chains only the rules with PCA confidence 1 (see [complete and partial rules](docs/concepts.md#complete-and-partial-rules)).
 
-`-f`/`--config-file` resolves a bare filename under `configurations/`, with or without the `.json` extension (`-f french_royalty` works too, in every `cli/` script); `--skip-edb` reuses the initial facts graph of the run's synthetic graph instead of regenerating it; `--log-level` overrides the config's `logging.level` for that run; `--synthetic-iri IRI` writes the synthetic graph to `IRI` and F0 to `IRI/edb` instead, leaving earlier runs' graphs alone; `--base-iri IRI` reads the source graph from `IRI` instead of the base graph; `--namespace NS` (deprecated) puts the rules' bare terms under `NS`; `--skip-reflexivity` generates as before the self-loop fix, with self-loops left to chance instead of the source's count. For a full walkthrough, see [`docs/getting-started.md`](docs/getting-started.md).
+`-f`/`--config-file` resolves a bare filename under `configurations/`, with or without the `.json` extension (`-f french_royalty` works too, in every `cli/` script); `--skip-edb` reuses the initial facts graph of the run's synthetic graph instead of regenerating it; `--log-level` overrides the config's `logging.level` for that run; `--synthetic-iri IRI` writes the synthetic graph to `IRI` and F0 to `IRI/edb` instead, leaving earlier runs' graphs alone; `--base-iri IRI` reads the source graph from `IRI` instead of the base graph; `--namespace NS` (deprecated) puts the rules' bare terms under `NS`; `--skip-reflexivity` generates as before the self-loop fix, with self-loops left to chance instead of the source's count. [`docs/commands.md`](docs/commands.md) describes every option. For a full walkthrough, see [`docs/getting-started.md`](docs/getting-started.md).
 
 ### Generate every benchmark dataset
 
-`cli/generate_datasets.py` runs the pipeline on every folder under `exp_datasets/` that has a `<folder>.unified.tsv` and a `<folder>.csv`, and saves the synthetic graph to `<folder>_ours/<folder>_ours.tsv`. It needs a running GraphDB, where it creates one temporary repository per dataset and deletes it afterwards. It uses the default rule filter (std confidence 1) and no fill step. A dataset that already has its `.tsv` is skipped unless `--force` is given, so an interrupted batch can be resumed. Each dataset's output goes to `logs/ours/<folder>.log`, at INFO level by default; `--log-level WARNING` leaves out the pipeline's phases and run summary.
+`cli/generate_datasets.py` runs the pipeline on every folder under `exp_datasets/` that has a `<folder>.unified.tsv` and a `<folder>.csv`, and saves the synthetic graph to `<folder>_ours/<folder>_ours.tsv`. It needs a running GraphDB, where it creates one temporary repository per dataset and deletes it afterwards. It uses the default rule filter (PCA confidence 1) and no fill step. A dataset that already has its `.tsv` is skipped unless `--force` is given, so an interrupted batch can be resumed. Each dataset's output goes to `logs/ours/<folder>.log`, at INFO level by default; `--log-level WARNING` leaves out the pipeline's phases and run summary.
 
 ```bash
 python -m skgg.cli.generate_datasets                                    # every dataset under exp_datasets/ that has no copy yet
@@ -156,7 +152,7 @@ python -m skgg.cli.generate_datasets --datasets french WN18RR --force
 python scripts/check_outputs.py                                         # compare each copy with its source
 ```
 
-`scripts/check_outputs.py` compares each copy with its source: triple counts, new entities, and, per relation, the frequency, the degrees and the number of self-loops. [`docs/generate-benchmarks.md`](docs/generate-benchmarks.md) lists the steps to run the batch on another machine, from the clone to bringing the copies back. Git tracks the rule-level copies of both generators (`<folder>_ours_r25` to `_r100`, `_std1`, and the same for `_kbgen`, made from the same rules) and those of PyGraft (`<folder>_pygraft/`); the full `<folder>_ours/` and `<folder>_kbgen/` copies were removed on 17 November 2026 because the two generators used different rules there. [`docs/benchmark-copies.md`](docs/benchmark-copies.md) describes how each set was made, and `runs/rule-levels/` records how the rule-level copies were made.  [`docs/generation-times.md`](docs/generation-times.md) compares how long each method took.
+`scripts/check_outputs.py` compares each copy with its source: triple counts, new entities, and, per relation, the frequency, the degrees and the number of self-loops. [`docs/generate-benchmarks.md`](docs/generate-benchmarks.md) lists the steps to run the batch on another machine, from the clone to bringing the copies back. Git tracks the rule-level copies of both generators (`<folder>_ours_r25` to `_r100`, a few `_pca1`, and the same for `_kbgen`) and those of PyGraft (`<folder>_pygraft/`); the full `<folder>_ours/` and `<folder>_kbgen/` copies were removed on 17 November 2026 because the two generators used different rules there. [`docs/benchmark-copies.md`](docs/benchmark-copies.md) describes how each set was made, and `runs/rule-levels/` records how the rule-level copies were made.  [`docs/generation-times.md`](docs/generation-times.md) compares how long each method took.
 
 ## Project layout
 
@@ -164,12 +160,20 @@ python scripts/check_outputs.py                                         # compar
 src/skgg/          # package source (see docs/architecture.md for the full module map)
 configurations/    # per-experiment JSON configs
 docs/              # architecture, concepts glossary, getting-started guide
-logs/              # per-run logs (gitignored)
+mine_rules/        # rule mining with AMIE3
+scripts/           # splits, training, checks, tables and figures
+kgc_benchmark/     # ranking and reports of the trained models
+exp_datasets/      # benchmark datasets and their synthetic copies
+exp_results/       # trained models
+exp_analysis/      # metrics and dataset statistics
+logs/              # run logs (git tracks only those of synthetic graph generation)
 ```
 
 ## More
 
 - [`docs/getting-started.md`](docs/getting-started.md): full setup + first experiment walkthrough.
+- [`docs/commands.md`](docs/commands.md): reference of the commands and data scripts, beyond the examples above.
+- [`docs/analysis.md`](docs/analysis.md): the scripts that write the tables and figures, and the state of the tracked ones.
 - [`docs/generate-benchmarks.md`](docs/generate-benchmarks.md): generating the benchmark copies on another machine.
 - [`docs/benchmark-copies.md`](docs/benchmark-copies.md): how the benchmark copies of this generator, kbgen and PyGraft were made: code, settings, commands and checks.
 - [`docs/generation-times.md`](docs/generation-times.md): time to make each benchmark copy with this generator, kbgen and PyGraft.
@@ -179,5 +183,5 @@ logs/              # per-run logs (gitignored)
 - [`docs/training-protocol.md`](docs/training-protocol.md): every detail of how the models are trained and evaluated, and how the copies are compared with their originals.
 - [`docs/architecture.md`](docs/architecture.md): components and data flow, with diagrams.
 - [`docs/concepts.md`](docs/concepts.md): glossary of domain terms (initial and deduced facts, Horn rules, closure, ...).
-- [`AGENTS.md`](AGENTS.md): terse architecture reference for contributors and AI coding agents alike (`CLAUDE.md` imports this same file for Claude Code).
+- [`AGENTS.md`](AGENTS.md): short guide for AI coding agents, with pointers to the rest (`CLAUDE.md` imports it for Claude Code).
 - [`BACKLOG.md`](BACKLOG.md): known issues and pending refactors; check before assuming a code path is exercised/working.
