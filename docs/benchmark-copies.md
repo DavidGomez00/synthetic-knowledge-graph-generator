@@ -87,6 +87,8 @@ For each dataset `D`, the driver:
 
 Three choices differ from the note: one fixed seed instead of the best of 20 by topological similarity, `fast_gen` off (above 30,000 entities it types entities in batches and loses up to four of them) and no HermiT check of the copies.
 
+Since 2026-11-20 the driver also reads type triples, for the datasets of `exp_datasets_type/` (`--root`; schemas in `output/<root name>/`, summaries in `results/<root name>/`). The class is then the one the source's entities are typed with, a relation gets it as domain (range) only if every subject (object) is typed, `prop_untyped_entities` is the source's untyped share, and the copy gets `E<i> type <class>` for each typed entity of its facts plus the source's other type lines. A graph without type triples gives the same copy as before. `exp_datasets_type/README.md` has the copies of `french`, `french1_1` and `frenchN_1`.
+
 ```bash
 cd ~/GitHub/pygraft
 python synthesize_exp_datasets.py --datasets french                                          # test, 00:16
