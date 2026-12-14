@@ -22,7 +22,7 @@ Every `cli/` command that takes `-f`/`--config-file` resolves a bare filename un
 
 The run fails before writing anything if one of its graphs would be the base graph, and fails if a predicate of a kept rule has no profile in the base graph, which happens when the rules were mined from a file with other IRIs.
 
-`--copy-relations` drops the relations' profiles after phase 1 reads the metrics, so F0, completion and the frequency targets never see them. After completion, `core/queries.copy_predicates` copies their triples unchanged into the synthetic graph (`[Copied]` in the log), and the summary lists them apart. The run fails if the base graph lacks one of them or a kept rule uses one. The copies in `exp_datasets_type/` use it for `type`, so each entity keeps its class: random pairing would give relation names the type `Person`. A relation is named as in the rules, so with full IRIs it is the full `rdf:type` IRI.
+`--copy-relations` drops the relations' profiles after phase 1 reads the metrics, so F0, completion and the frequency targets never see them. After completion, `core/queries.copy_predicates` copies their triples unchanged into the synthetic graph (`[Copied]` in the log), and the summary lists them apart. The run fails if the base graph lacks one of them or a kept rule uses one. The copies of `french`, `french1_1` and `frenchN_1` use it for `type` ([`type-triples.md`](type-triples.md)), so each entity keeps its class: random pairing would give relation names the type `Person`. A relation is named as in the rules, so with full IRIs it is the full `rdf:type` IRI.
 
 ## `cli/graph.py`
 
@@ -80,15 +80,17 @@ The pipeline reads the CSV's lowercase columns `rule_id`, `body`, `head`, `std_c
 
 ## Splits
 
+The datasets have no splits in this repository since 2026-12-14, because models are trained in another one. These scripts are what made them.
+
 `scripts/split_vanilla.py` makes the `train` and `test` files of every dataset and copy: an 80/20 split with VANILLA's own code, from a clone next to this repository (`--vanilla`). It replaces the splits in `<--root>/<folder>/` and removes an old `valid`. The split depends on the line order of the file and on the PyKEEN version, and two runs give identical files. [`training-protocol.md`](training-protocol.md), section 1, gives the procedure and its checks.
 
 ```bash
 python scripts/split_vanilla.py exp_datasets/*/*.unified.tsv                                   # the source datasets
 python scripts/split_vanilla.py exp_datasets/*_ours_*/*.tsv exp_datasets/*_kbgen_*/*.tsv exp_datasets/*_pygraft/*.tsv   # the copies
-python scripts/split_vanilla.py --root exp_datasets_type exp_datasets_type/french/french.unified.tsv                  # another folder
+python scripts/split_vanilla.py --root exp_datasets_capped exp_datasets_capped/family_ours_r25/family_ours_r25.tsv    # another folder
 ```
 
-`scripts/merge_splits.py` does the reverse: it rebuilds `<folder>.unified.tsv` from `train`, `valid` and `test`. The unified files are now the source, so it is only needed for a dataset that comes as splits. It skips saved header rows, writes terms under a placeholder namespace bare, replaces integer IDs through an `id_to_name.json`, and leaves the `type` triples of the `french*` folders out unless `--keep-types` is given. It exits with status 1 if train and test share a triple. `scripts/split_copies.py` is no longer used.
+`scripts/merge_splits.py` does the reverse: it rebuilds `<folder>.unified.tsv` from `train`, `valid` and `test`. The unified files are now the source, so it is only needed for a dataset that comes as splits. It skips saved header rows, writes terms under a placeholder namespace bare, replaces integer IDs through an `id_to_name.json`, and leaves the `type` triples of the `french*` folders out unless `--keep-types` is given, which the benchmark's versions need ([`type-triples.md`](type-triples.md)). It exits with status 1 if train and test share a triple. `scripts/split_copies.py` is no longer used.
 
 ## Checking copies
 

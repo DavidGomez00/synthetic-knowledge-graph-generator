@@ -87,7 +87,7 @@ For each dataset `D`, the driver:
 
 Three choices differ from the note: one fixed seed instead of the best of 20 by topological similarity, `fast_gen` off (above 30,000 entities it types entities in batches and loses up to four of them) and no HermiT check of the copies.
 
-Since 2026-11-20 the driver also reads type triples, for the datasets of `exp_datasets_type/` (`--root`; schemas in `output/<root name>/`, summaries in `results/<root name>/`). The class is then the one the source's entities are typed with, a relation gets it as domain (range) only if every subject (object) is typed, `prop_untyped_entities` is the source's untyped share, and the copy gets `E<i> type <class>` for each typed entity of its facts plus the source's other type lines. A graph without type triples gives the same copy as before. `exp_datasets_type/README.md` has the copies of `french`, `french1_1` and `frenchN_1`.
+Since 2026-11-20 the driver also reads type triples, for `french`, `french1_1` and `frenchN_1` (made under the old folder `exp_datasets_type/` with `--root`; schemas in `output/<root name>/`, summaries in `results/<root name>/`). The class is then the one the source's entities are typed with, a relation gets it as domain (range) only if every subject (object) is typed, `prop_untyped_entities` is the source's untyped share, and the copy gets `E<i> type <class>` for each typed entity of its facts plus the source's other type lines. A graph without type triples gives the same copy as before. [`type-triples.md`](type-triples.md) describes those copies, which replaced the ones without types on 2026-12-14. The lines above that say no dataset has type triples are about the earlier copies.
 
 ```bash
 cd ~/GitHub/pygraft
@@ -107,7 +107,7 @@ The copies differ from their sources in these ways, all of which follow from how
 
 ## Splits for training
 
-A copy is one triples file. `scripts/split_copies.py` writes its `train`, `valid` and `test` with seed 1235, giving `valid` and `test` the shares they have in the source's splits ([`kge_training.md`](kge_training.md), "Training the copies"). The splits are tracked in git.
+A copy is one triples file. `scripts/split_copies.py` writes its `train`, `valid` and `test` with seed 1235, giving `valid` and `test` the shares they have in the source's splits ([`kge_training.md`](kge_training.md), "Training the copies"). The splits were removed from `exp_datasets/` on 2026-12-14, and git history keeps them.
 
 ## Times
 

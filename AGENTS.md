@@ -8,6 +8,8 @@ It holds what most tasks need and points to the rest. Keep it under 2,000 words:
 
 This project is a tool for **synthetic Knowledge Graph (KG) generation**. It creates a synthetic KG from the topological metrics of a source graph (number of nodes and relations, frequencies of the elements in the domain and range of each relation, etc.) and a set of Horn rules, without needing the original graph once the metrics are extracted.
 
+Models are trained in another repository. The datasets here have no `train` and `test` files since 2026-12-14: don't add them. The training scripts and the results of earlier runs are still here.
+
 Graphs are never loaded into memory-intensive libraries like RDFlib for bulk work. They are stored in a graph database and manipulated with SPARQL through `SPARQLWrapper`.
 
 The repository also holds a benchmark: synthetic copies of 24 datasets made by this generator, kbgen and PyGraft, and the embedding models trained on them.
@@ -33,8 +35,8 @@ Experiments are driven by the JSON files in `configurations/`:
 
 ```bash
 python -m skgg.cli.graph upload -f french_royalty.json                      # source file -> base graph
-python -m skgg.cli.main -f french_royalty.json                              # base graph -> synthetic graph
-python -m skgg.cli.main -f french_royalty.json --pca-conf 0.9 --synthetic-iri http://FrenchRoyalty.org/skgg/pca=0.9
+python -m skgg.cli.main -f french_royalty.json --copy-relations type         # base graph -> synthetic graph
+python -m skgg.cli.main -f french_royalty.json --copy-relations type --pca-conf 0.9 --synthetic-iri http://FrenchRoyalty.org/skgg/pca=0.9
 python -m skgg.cli.graph download -f french_royalty.json --graph-iri http://FrenchRoyalty.org/skgg/pca=0.9 -o path/to/output
 ```
 
@@ -55,6 +57,7 @@ python -m skgg.cli.graph download -f french_royalty.json --graph-iri http://Fren
 - **Graph names are input**: `graph.base_graph` and `graph.synthetic_graph`, or `--base-iri` and `--synthetic-iri`. F0 goes to `<synthetic_graph>/edb` and the filled graph to `<synthetic_graph>/filled`. Runs with the same synthetic graph replace each other's, whatever their `--pca-conf`.
 - **Complete and partial rules.** A rule is complete if its **PCA** confidence is 1, and only those are kept by default. A kept rule below 1 is partial: F0 grounds it with its head and completion never applies it. Only `cli/complete.py` filters on std confidence by default. Text that calls std confidence 1 the default predates 2026-11-19.
 - **SPARQL** is built and run only in `core/queries.py`.
+- **Type triples.** `french`, `french1_1` and `frenchN_1` keep the `type` triples of their original files. Generate from them with `--copy-relations type`, or people get random types ([`docs/type-triples.md`](docs/type-triples.md)).
 - **Rules CSVs** come from `mine_rules/run_amie.py`. A rule keeps its `rule_id` whatever the threshold.
 - **Logs of synthetic copies.** Every copy keeps the logs of the run that made it, next to it and tracked by git. A new generator or batch script must do the same ([`docs/benchmark-copies.md`](docs/benchmark-copies.md#logs-of-each-copy)).
 - **Duplicated code.** `scripts/format_change.py` repeats the conversion of `core/triples.py` without importing it. Change both.
@@ -95,7 +98,7 @@ src/skgg/
 | `cli/complete.py`, `cli/validate.py` | Apply rules to a real graph; check SHACL shapes | [commands](docs/commands.md#clicompletepy) |
 | `cli/generate_datasets.py`, `cli/rule_levels.py` | Make the benchmark copies; choose their rule thresholds | [rule levels](docs/rule-levels.md) |
 | `mine_rules/run_amie.py`, `mine_datasets.py` | Mine rules with AMIE3 | [commands](docs/commands.md#mining-rules) |
-| `scripts/split_vanilla.py`, `merge_splits.py` | Make the 80/20 splits; join old splits | [commands](docs/commands.md#splits) |
+| `scripts/split_vanilla.py`, `merge_splits.py` | Make the 80/20 splits (training is done in another repository); join old splits | [commands](docs/commands.md#splits) |
 | `scripts/check_outputs.py`, `check_kbgen_levels.py`, `rule_witnesses.py`, `family_structure.py` | Check and study the copies | [commands](docs/commands.md#checking-copies) |
 | `scripts/train_kge.py`, `kge_eta.py`, `upload_results.py` | Train the seven models, follow the training, push the results | [training](docs/kge_training.md) |
 | `kgc_benchmark/report_results.py`, `scripts/validation_eta.py` | Rank the test triples of the finished runs; follow the ranking | [analysis](docs/analysis.md#report_resultspy) |
@@ -105,10 +108,9 @@ src/skgg/
 
 | Folder | Contents |
 |---|---|
-| `exp_datasets/<dataset>/` | The 24 benchmark datasets: `<dataset>.unified.tsv` (the source), `<dataset>.csv` (its rules), `train` and `test` |
+| `exp_datasets/<dataset>/` | The 24 benchmark datasets: `<dataset>.unified.tsv` (the source), `<dataset>.csv` (its rules) |
 | `exp_datasets/<dataset>_<generator>_<level>/` | Copies by `ours` and `kbgen` at a rule level (`pca1`, `r25` to `r100`), made from `rule_levels.tsv`; `<dataset>_pygraft/` has no level |
 | `exp_datasets/{DB100K*,breca_datasets,YAGO3-10_w_metadata_kbgen}/` | Other graphs, not part of the 24 datasets. `breca_datasets` has full IRIs and literals, and its patients are synthetic. The YAGO graph (196 MB) is over GitHub's file limit, so git ignores it |
-| `exp_datasets_type/` | French datasets with their `type` triples, and their copies ([README](exp_datasets_type/README.md)) |
 | `exp_datasets_capped/`, `exp_results_capped/`, `exp_analysis_capped/` | Copies made with `--cap-completion` ([`docs/completion-cap.md`](docs/completion-cap.md)) |
 | `exp_results/` | Trained runs, pushed by every training machine |
 | `exp_results_std/` | Runs on 17 copies of ours that were replaced or removed on 2026-11-19. The copies that replaced them are not trained yet |

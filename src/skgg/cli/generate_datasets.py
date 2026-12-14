@@ -42,7 +42,7 @@ the std setting, which the generator had until 2026-11-19 (level `std1`, no
 `cli/rule_levels.py`.
 
 `--copy-relations` passes the same option to `cli/main.py`: the relations it names
-(e.g. `type`, for the datasets of `exp_datasets_type/`) are not generated, and every
+(e.g. `type`, for `french`, `french1_1` and `frenchN_1`) are not generated, and every
 triple of theirs is copied from the source into the copy.
 
 `--cap-completion` passes the same flag to `cli/main.py`, so completion stops each

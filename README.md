@@ -125,15 +125,15 @@ python mine_rules/mine_datasets.py --minhc 0.05 --xmx 24G --timeout 7200
 ### Run the pipeline
 
 ```bash
-python -m skgg.cli.main -f french_royalty.json
-python -m skgg.cli.main -f french_royalty.json --skip-edb --log-level DEBUG
+python -m skgg.cli.main -f french_royalty.json --copy-relations type
+python -m skgg.cli.main -f french_royalty.json --copy-relations type --skip-edb --log-level DEBUG
 ```
 
 ```python
 from pathlib import Path
 from skgg.cli.main import run_synthetic_graph_experiment
 
-run_synthetic_graph_experiment(Path("configurations/french_royalty.json"))
+run_synthetic_graph_experiment(Path("configurations/french_royalty.json"), copy_relations=["type"])
 ```
 
 This loads the config, computes graph metrics over SPARQL, parses the ontology and Horn rule set, generates F0, then grows the rule-derived facts until a fixed point, producing the synthetic graph.
@@ -148,7 +148,7 @@ The config names the graphs: `graph.base_graph` is read and `graph.synthetic_gra
 
 ```bash
 python -m skgg.cli.generate_datasets                                    # every dataset under exp_datasets/ that has no copy yet
-python -m skgg.cli.generate_datasets --datasets french WN18RR --force
+python -m skgg.cli.generate_datasets --datasets frenchN_M WN18RR --force
 python scripts/check_outputs.py                                         # compare each copy with its source
 ```
 

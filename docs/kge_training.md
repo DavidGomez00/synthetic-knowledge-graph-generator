@@ -1,5 +1,7 @@
 # Training the KGE benchmark
 
+Models are trained in another repository since 2026-12-14, and the `train` and `test` files of the datasets and copies were removed from this one. This page describes the runs made here before that. `train_kge.py` finds no dataset to train until `split_vanilla.py` makes the splits again.
+
 `scripts/train_kge.py` trains the seven models of the KGC-Benchmark project (TransE, TransH, TransD, RotatE, ComplEx, TuckER, CompGCN) on the datasets under `exp_datasets/`: the 24 original graphs, called the base set or baseline, and their synthetic copies, made by this project's generator (`ours`), kbgen and PyGraft.
 
 The project has no hyperparameter search. Every model trains with fixed settings, VANILLA's, so the sets can be compared run by run; CompGCN has its own batch size and learning rate and is compared across datasets only. The two searches tried before (`tune_kge.py` and the speed search `tune_speed.py`) were removed on 2026-11-16 as out of scope, with their records.

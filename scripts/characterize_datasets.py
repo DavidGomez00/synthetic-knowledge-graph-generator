@@ -31,8 +31,9 @@ computes five groups of descriptors:
   confidence 1, the ones the generator uses. A dataset without a rules file
   gets empty rule columns.
 
-The datasets have no schema or type triples, so domain and range are described
-only by how many entities each relation uses.
+The datasets have no schema, so domain and range are described only by how many
+entities each relation uses. Three French datasets have `type` triples, and `type`
+counts as one more relation.
 
 Writes to `--output-dir` (default `exp_analysis`):
 
@@ -722,8 +723,8 @@ The table counts the relations whose share reaches {threshold}:
 - Incl. (`contained_relations`): relations contained in another relation.
 - Domain, range (`mean_domain_share`, `mean_range_share`, CSV only): the mean,
   over the relations, of the share of entities that are a head (domain) or a
-  tail (range) of the relation. The datasets have no schema or type triples, so
-  domain and range are described only by how many entities each relation uses.
+  tail (range) of the relation. The datasets have no schema, so domain and range
+  are described only by how many entities each relation uses.
 
 `relation_characteristics.csv` gives each relation's symmetry, its closest
 inverse and the relation that contains the most of it, with their shares.

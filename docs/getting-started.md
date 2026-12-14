@@ -72,7 +72,7 @@ This uploads `exp_datasets/french/french.unified.tsv` (`graph.triple_file` in th
 ## 5. Run the experiment
 
 ```bash
-python -m skgg.cli.main -f french_royalty.json
+python -m skgg.cli.main -f french_royalty.json --copy-relations type
 ```
 
 or, as a library call:
@@ -81,7 +81,7 @@ or, as a library call:
 from pathlib import Path
 from skgg.cli.main import run_synthetic_graph_experiment
 
-run_synthetic_graph_experiment(Path("configurations/french_royalty.json"))
+run_synthetic_graph_experiment(Path("configurations/french_royalty.json"), copy_relations=["type"])
 ```
 
 This computes `GraphMetrics` from the base graph, generates F0 into `<synthetic_graph>/edb`, then completes it into `graph.synthetic_graph`, the finished synthetic graph ([Graph layout](architecture.md#graph-layout) lists every graph). Progress is logged to the console (level set by each config's `logging.level`) and a copy is written under `logs/` (gitignored).
@@ -96,14 +96,14 @@ The CLI also accepts:
 - `--skip-reflexivity` — generate F0 as before the self-loop fix: no relation gets its source's self-loops placed first, and rule groundings and random triples may make self-loops by chance. By default each relation gets exactly the source's self-loops.
 
 ```bash
-python -m skgg.cli.main -f french_royalty.json --skip-edb --log-level DEBUG
+python -m skgg.cli.main -f french_royalty.json --copy-relations type --skip-edb --log-level DEBUG
 ```
 
 ## Where things live
 
 | What | Where |
 |---|---|
-| Benchmark datasets: the splits, `<dataset>.unified.tsv` and its rules (`<dataset>.csv`) | `exp_datasets/<dataset>/`; `french_royalty.json` reads `exp_datasets/french/` |
+| Benchmark datasets: `<dataset>.unified.tsv` and its rules (`<dataset>.csv`) | `exp_datasets/<dataset>/`; `french_royalty.json` reads `exp_datasets/french/` |
 | Downloaded synthetic graphs (`<dataset>.skgg.<filter>.tsv`, `.filled.tsv`) | the path given to `cli/graph.py download -o` |
 | Experiment configs | `configurations/*.json` |
 | Named graphs (base/F0/synthetic/filled) | in the running Virtuoso/GraphDB instance, under the IRIs given in the config's `graph` section (see [Graph layout](architecture.md#graph-layout)). `cli/main.py` writes no graph to disk |

@@ -1,5 +1,7 @@
 # KGE training protocol
 
+Models are trained in another repository since 2026-12-14, and the `train` and `test` files of the datasets and copies were removed from this one. This page describes the runs made here before that, whose splits are in `exp_results/<dataset>/` and in git history.
+
 This page describes how every knowledge graph embedding model of the benchmark is trained and evaluated: the data splits, every setting passed to PyKEEN, the evaluation, where the protocol differs from VANILLA, and a full test run on French Royalty. The protocol was fixed on 16 November 2026 and tested on French Royalty. The same day all 62 French datasets were trained with it (434 runs), and the baseline, every model on the 24 original graphs, was started. The code is `scripts/train_kge.py`, `scripts/split_vanilla.py` and `kgc_benchmark/report_results.py`. Every value here was read from the code, from the trained French Royalty models, or from PyKEEN 1.11.1 itself.
 
 ## Summary
@@ -17,7 +19,7 @@ The benchmark has 133 datasets in `exp_datasets/`: 24 original graphs (French Ro
 
 ### Split procedure
 
-1. The source file is the original graph's `<name>.unified.tsv` (for the French Royalty graphs, without their `type` triples) or the copy's `<name>.tsv`.
+1. The source file is the original graph's `<name>.unified.tsv` (with the `type` triples of `french`, `french1_1` and `frenchN_1` since 2026-12-14, see [`type-triples.md`](type-triples.md)) or the copy's `<name>.tsv`.
 2. `split_vanilla.py` imports `load_dataset` from VANILLA's `Validated_KG_Completion/KGC.py`, unchanged, and loads the file without inverse triples.
 3. It splits with the same call as `KGC.py`, `TriplesFactory.split(random_state=1235)`, PyKEEN's default 80/20 ratio. PyKEEN moves triples into the training part where needed so that every entity and relation appears in training.
 4. The two parts are written as `KGC.py` writes them, to `train` and `test`, tab-separated, without header or index. There is no `valid` file, since `KGC.py` has no validation set.
