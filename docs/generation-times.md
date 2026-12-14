@@ -128,7 +128,7 @@ Two more things affect the times of 11 November:
 
 ## Rule-level copies
 
-The rule-level copies in use ([`rule-levels.md`](rule-levels.md)) were made by `runs/rule-levels/reproduce.sh`, on Hefesto (Intel i9-7900X, 10 cores, 20 threads, 62 GB of RAM), from 16 November 2026: each of the 24 datasets at `std1`, `r25`, `r50`, `r75` and `r100`, by this generator and by kbgen with the same rules. [`runs/rule-levels/README.md`](../runs/rule-levels/README.md) says how, and `runs/rule-levels/REPORT.md` gives every copy's rules, triples, time, date and commit.
+The rule-level copies in use ([`rule-levels.md`](rule-levels.md)) were made by `runs/rule-levels/reproduce.sh`, on Hefesto (Intel i9-7900X, 10 cores, 20 threads, 62 GB of RAM), from 16 November 2026: each of the 24 datasets at `std1`, `r25`, `r50`, `r75` and `r100`, by this generator and by kbgen with the same rules. `runs/rule-levels/README.md` says how, and `runs/rule-levels/REPORT.md` gives every copy's rules, triples, time, date and commit.
 
 A time covers one copy. For ours it is the upload of the source to a GraphDB repository, `cli/main.py` and the download of the copy, read from `runs/rule-levels/ours/times.tsv`. For kbgen it is model M3, `synthesize.py` and writing the copy, read from the driver's `summary.csv`; the tensor and models M1 and M2, made once per dataset and shared by its levels, are the last column. Several copies ran at once: up to four batches of our generator, two of them on the YAGO3-10 datasets, and kbgen with up to 8 levels at a time, next to each other on the same machine. A copy took longer than it would alone, and a method's sum is CPU time, not wall-clock time.
 

@@ -1,6 +1,6 @@
 # Rule levels
 
-[`runs/rule-levels/`](../runs/rule-levels/README.md) makes the copies of both generators at `std1`, `r25`, `r50`, `r75` and `r100` with the same rules, and records how each was made; its `REPORT.md` gives every copy's rules, triples and time.
+`runs/rule-levels/` makes the copies of both generators at `std1`, `r25`, `r50`, `r75` and `r100` with the same rules, and records how each was made; its `REPORT.md` gives every copy's rules, triples and time.
 
 kbgen (Melo and Paulheim, ESWC 2017) made its copies, `<dataset>_kbgen`, from every rule mined from a dataset, and this generator made `<dataset>_ours` from the rules with std confidence 1 only. 11 of the 24 datasets have no such rule: Family1_1, Family1_N, FamilyM_N, FamilyN_1, french1_N, frenchN_M, WN18RR1_1, WN18RR1_N, WN18RRN_1, YAGO3-10_1_1 and YAGO3-10_N_1. To measure how the amount of rules changes the copies and the models trained on them, both generators make each dataset again at six rule levels:
 

@@ -132,6 +132,8 @@ Every copy keeps the logs of the run that made it next to its `.tsv`, and git tr
 
 ## Where the code and the records are
 
+`runs/` is ignored by git since 2026-12-14 and stays on the development machine. Commit `e3551167` is the last one that has it (`git show e3551167:runs/rule-levels/REPORT.md`).
+
 | Set | Copies | Driver and report | Logs and results |
 |---|---|---|---|
 | Ours | `exp_datasets/<dataset>_ours/`, tracked | this repository | `logs/ours/`, ignored by git |

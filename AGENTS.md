@@ -115,7 +115,8 @@ src/skgg/
 | `exp_results/` | Trained runs, pushed by every training machine |
 | `exp_results_std/` | Runs on 17 copies of ours that were replaced or removed on 2026-11-19. The copies that replaced them are not trained yet |
 | `exp_analysis/` | Results: metrics, predictions, dataset statistics |
-| `runs/`, `baselines/` | Records of how the copies were made; kbgen's patch and run records |
+| `runs/` | Scripts and records of the rule-level batches, ignored by git since 2026-12-14. Commit `e3551167` is the last with them |
+| `baselines/` | kbgen's patch and earlier run records |
 | `logs/` | Run logs, ignored by git. Each copy's own logs are next to it |
 
 ## Writing documentation
