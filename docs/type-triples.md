@@ -1,6 +1,6 @@
 # Type triples of the French datasets
 
-Three French datasets, `french`, `french1_1` and `frenchN_1`, have `type` triples in their original files, and the benchmark in `exp_datasets/` keeps them, in the datasets and in their copies.
+Three French datasets, `french`, `french1_1` and `frenchN_1`, have `type` triples in their original files, and the benchmark in `exp_datasets/` keeps them in the datasets and in their kbgen and PyGraft copies. This generator's copies of the three, made with `--copy-relations type`, were moved on 2026-12-16 to `exp_datasets_typefix/`, which git ignores. Commit `0aa8bed0` is the last with them, in `exp_datasets/`. `exp_datasets/french_ours_r100/` is a different copy, made on 2026-11-20 without that option: its `type` triples are generated, and 20 of the 2,222 differ from the source's (the 10 relation names are typed `Person` and 10 people `Property`).
 
 Until 2026-12-14 `exp_datasets/` held versions without those triples, because `scripts/merge_splits.py` leaves them out by default, and the versions with them were in a separate folder, `exp_datasets_type/`. That day they replaced the ones in `exp_datasets/` and the separate folder was dropped. The old versions are in git (`git show 512c4834:exp_datasets/french/french.unified.tsv`). Logs and other run records (`runs/rule-levels-type/` and the copies' `.log`) keep the old path.
 
@@ -44,4 +44,4 @@ Check: each `<d>.unified.tsv` without its `type` lines was byte for byte the `<d
 
 No rules were mined on these graphs. `<d>/<d>.csv` was mined without the `type` triples, so no rule uses `type`, and the rows of `exp_datasets/rule_levels.tsv` apply unchanged.
 
-Next to each dataset are its rule-level copies by this generator, `<d>_ours_<level>/`, at pca1 and r25 to r100 (13 copies; `french1_1` and `frenchN_1` use no rule at pca1). They have the source's `type` triples, copied with `cli/main.py --copy-relations type`. The kbgen and PyGraft copies of these datasets also have `type` triples, about their own entities. `runs/rule-levels-type/` has the script, the logs, the checks and a table of the copies.
+The rule-level copies by this generator are in `exp_datasets_typefix/<d>_ours_<level>/`, at pca1 and r25 to r100 (13 copies; `french1_1` and `frenchN_1` use no rule at pca1). They have the source's `type` triples, copied with `cli/main.py --copy-relations type`. The kbgen and PyGraft copies of these datasets also have `type` triples, about their own entities. `runs/rule-levels-type/` has the script, the logs, the checks and a table of the copies.
